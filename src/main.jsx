@@ -81,6 +81,7 @@ import "./styles.css";
 import { approveTakeState, updateTakeState } from "./takeReview.js";
 import RenderPanel from "./RenderPanel.jsx";
 import QuickCreate from "./QuickCreate.jsx";
+import { CREATOR_PROJECTS_KEY, COUNTRY_CUTIE_WORKSPACE, byProjectStorage, readCreatorProjects, selectedProject, emptyProject } from "./studioProjects.js";
 import { renderRequest, mergeRender } from "./renderClient.js";
 import FilmEngine from "./FilmEngine.jsx";
 import ReferenceLibrary from "./ReferenceLibrary.jsx";
@@ -95,8 +96,31 @@ import { YARD_PROJECT_ID, yardProduction } from "./yardProduction.js";
 import { GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID, groovesProduction, groovesProProduction } from "./groovesProduction.js";
 const GROOVES_PRO_STORAGE_KEY = "fpai-film-studio-grooves-pv-pro-v1";
 const GROOVES_STORAGE_KEY = "fpai-film-studio-grooves-pv-v1";
-const productionStorage = (id) => id === GROOVES_PRO_PROJECT_ID ? GROOVES_PRO_STORAGE_KEY : id === GROOVES_PROJECT_ID ? GROOVES_STORAGE_KEY : id === YARD_PROJECT_ID ? YARD_STORAGE_KEY : STORAGE_KEY;
-const loadProduction = (id) => id === GROOVES_PRO_PROJECT_ID ? (JSON.parse(localStorage.getItem(GROOVES_PRO_STORAGE_KEY) || "null") || groovesProProduction) : id === GROOVES_PROJECT_ID ? (JSON.parse(localStorage.getItem(GROOVES_STORAGE_KEY) || "null") || groovesProduction) : id === YARD_PROJECT_ID ? migrateYardData() : migrateData();
+const builtInProductions = [
+  COUNTRY_CUTIE_WORKSPACE,
+  { id: YARD_PROJECT_ID, title: "The Yard Is Home" },
+  { id: GROOVES_PROJECT_ID, title: "Grooves PV" },
+  { id: GROOVES_PRO_PROJECT_ID, title: "Grooves PV Pro" },
+];
+const currentRenderProjects = new Set([YARD_PROJECT_ID, GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID]);
+function productionStorage(id) {
+  if (id === GROOVES_PRO_PROJECT_ID) return GROOVES_PRO_STORAGE_KEY;
+  if (id === GROOVES_PROJECT_ID) return GROOVES_STORAGE_KEY;
+  if (id === YARD_PROJECT_ID) return YARD_STORAGE_KEY;
+  if (id === PROJECT_ID) return STORAGE_KEY;
+  return byProjectStorage(id);
+}
+function loadProduction(id, title) {
+  if (!id) return emptyProject("", "");
+  if (id === PROJECT_ID) return migrateData();
+  if (id === YARD_PROJECT_ID) return migrateYardData();
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(productionStorage(id)) || "null"); } catch {}
+  if (saved?.project?.id === id) return saved;
+  if (id === GROOVES_PRO_PROJECT_ID) return structuredClone(groovesProProduction);
+  if (id === GROOVES_PROJECT_ID) return structuredClone(groovesProduction);
+  return emptyProject(id, title || id);
+}
 const STORAGE_KEY = "fpai-film-studio-v1.2";
 const YARD_STORAGE_KEY = "fpai-film-studio-the-yard-v1";
 const ACTIVE_PRODUCTION_KEY = "fpai-film-studio-active-production";
@@ -330,19 +354,31 @@ function migrateYardData() {
 }
 
 function useData() {
-  const [activeId, setActiveId] = useState(() => [YARD_PROJECT_ID, GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(localStorage.getItem(ACTIVE_PRODUCTION_KEY)) ? localStorage.getItem(ACTIVE_PRODUCTION_KEY) : PROJECT_ID);
-  const [data, setData] = useState(() => loadProduction(activeId));
+  const [custom, setCustom] = useState(() => readCreatorProjects(localStorage));
+  const projects = [...builtInProductions, ...custom];
+  const [activeId, setActiveId] = useState(() => selectedProject(localStorage.getItem(ACTIVE_PRODUCTION_KEY), projects.map(p => p.id)));
+  const [data, setData] = useState(() => loadProduction(activeId, projects.find(p => p.id === activeId)?.title));
   useEffect(() => {
-    localStorage.setItem(productionStorage(activeId), JSON.stringify(data));
+    if (activeId && data.project.id === activeId) localStorage.setItem(productionStorage(activeId), JSON.stringify(data));
   }, [activeId, data]);
-  function switchProduction(id) {
+  function switchProduction(id, title) {
     if (id === activeId) return;
-    localStorage.setItem(productionStorage(activeId), JSON.stringify(data));
-    localStorage.setItem(ACTIVE_PRODUCTION_KEY, id);
-    setData(loadProduction(id));
+    if (activeId && data.project.id === activeId) localStorage.setItem(productionStorage(activeId), JSON.stringify(data));
+    if (id && id !== PROJECT_ID) localStorage.setItem(ACTIVE_PRODUCTION_KEY, id);
+    else localStorage.removeItem(ACTIVE_PRODUCTION_KEY);
+    setData(loadProduction(id, title || projects.find(p => p.id === id)?.title));
     setActiveId(id);
   }
-  return [data, setData, switchProduction];
+  function createProject(name) {
+    const title = name.trim().slice(0, 100);
+    if (!title) return;
+    const entry = { id: `studio-${crypto.randomUUID()}`, title };
+    const next = [...custom, entry];
+    localStorage.setItem(CREATOR_PROJECTS_KEY, JSON.stringify(next));
+    setCustom(next);
+    switchProduction(entry.id, entry.title);
+  }
+  return [data, setData, switchProduction, projects, createProject];
 }
 
 function formatTime(seconds) {
@@ -401,8 +437,22 @@ function Media({ mediaKey, type = "image", remoteUrl, assetUrl }) {
 }
 
 function App() {
-  const [data, setData, switchProduction] = useData();
-  const [tab, setTab] = useState("Create Video");
+  const [data, setData, switchProduction, projects, createProject] = useData();
+  const [newProjectName, setNewProjectName] = useState("");
+  const renderProject = currentRenderProjects.has(data.project.id);
+  function resetProjectControls(nextTab) {
+    setShotId(null); setCharacterId(null); setPackageShotId(null); setRenders([]); setTab(nextTab);
+  }
+  function openProject(id) {
+    resetProjectControls(currentRenderProjects.has(id) ? "Create Video" : "Film Engine");
+    switchProduction(id);
+  }
+  function addProject(event) {
+    event.preventDefault();
+    if (!newProjectName.trim()) return;
+    resetProjectControls("Film Engine"); createProject(newProjectName); setNewProjectName("");
+  }
+  const [tab, setTab] = useState(() => renderProject ? "Create Video" : "Film Engine");
   const [characterId, setCharacterId] = useState(null);
   const [shotId, setShotId] = useState(null);
   const [packageShotId, setPackageShotId] = useState(null);
@@ -418,6 +468,7 @@ function App() {
     setData(current => mergeRender(current, render));
   }
   useEffect(() => {
+    if (!renderProject) return;
     let canceled = false;
     let timer;
     async function sync() {
@@ -437,11 +488,11 @@ function App() {
     }
     sync();
     return () => { canceled = true; clearTimeout(timer); };
-  }, [data.project.id]);
+  }, [data.project.id, renderProject]);
 
-  const tabs = [GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(data.project.id) ? ["Create Video", "Budget"] : data.project.id === YARD_PROJECT_ID
+  const tabs = !data.project.id ? [] : !renderProject && data.project.id !== PROJECT_ID ? ["Film Engine", "Budget"] : [GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(data.project.id) ? ["Create Video", "Budget"] : data.project.id === YARD_PROJECT_ID
     ? ["Create Video", "Overview", "Economy", "Scenes", "Shots", "Takes", "Assets", "Continuity", "Router", "Budget"]
-    : ["Create Video", "Overview", "Film Engine", "Economy", "Characters", "Scenes", "Shots", "Takes", "Assets", "Continuity", "Router", "Budget"];
+    : ["Overview", "Film Engine", "Economy", "Characters", "Scenes", "Shots", "Takes", "Assets", "Continuity", "Router", "Budget"];
   const character = data.characters.find((item) => item.id === characterId) || null;
   const shot = data.shots.find((item) => item.id === shotId) || null;
   const packageShot = data.shots.find((item) => item.id === packageShotId) || null;
@@ -871,11 +922,10 @@ function App() {
           <div><b>FPAI</b><span>FILM STUDIO v1.2</span></div>
         </div>
         <label className="productionPicker">PRODUCTION
-          <select value={data.project.id} onChange={(event) => { setShotId(null); setCharacterId(null); setPackageShotId(null); setRenders([]); setTab("Create Video"); switchProduction(event.target.value); }}>
-            <option value={PROJECT_ID}>Enemies Closer</option>
-            <option value={YARD_PROJECT_ID}>The Yard Is Home</option>
-            <option value={GROOVES_PROJECT_ID}>Grooves PV</option>
-            <option value={GROOVES_PRO_PROJECT_ID}>Grooves PV Pro</option>
+          <select value={data.project.id} aria-label="Production" onChange={(event) => openProject(event.target.value)}>
+            <option value="">All projects</option>
+            {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+            {data.project.id === PROJECT_ID && <option value={PROJECT_ID}>Enemies Closer (archive)</option>}
           </select>
         </label>
         <nav>
@@ -892,6 +942,17 @@ function App() {
       </aside>
 
       <main className="workspace">
+        {!data.project.id ? <section className="panel projectChooser" aria-label="Film Studio projects">
+          <span className="eyebrow">YOUR WORKSPACE</span>
+          <h1>Film Studio projects</h1>
+          <p>Open a production or start a new one. Renders always belong to the project you open.</p>
+          <form onSubmit={addProject} className="projectCreateForm">
+            <label>Project name <input maxLength={100} value={newProjectName} onChange={event => setNewProjectName(event.target.value)} placeholder="Name a new project" /></label>
+            <button className="primary" type="submit" disabled={!newProjectName.trim()}>New project</button>
+          </form>
+          <div className="projectList">{projects.map(project => <button className="ghost" key={project.id} onClick={() => openProject(project.id)}>{project.title}</button>)}</div>
+          <details><summary>Archived projects</summary><button className="ghost" onClick={() => openProject(PROJECT_ID)}>Open Enemies Closer archive</button></details>
+        </section> : <>
         {tab !== "Create Video" && <header className="topbar">
           <div>
             <span className="eyebrow">ACTIVE PRODUCTION</span>
@@ -913,8 +974,8 @@ function App() {
           </section>
         )}
 
-        {tab === "Create Video" && <QuickCreate key={data.project.id} projectId={data.project.id} renders={renders} onRender={receiveRender} />}
-        {tab === "Film Engine" && <FilmEngine production={data} onCast={() => setTab('Characters')} />}
+        {tab === "Create Video" && renderProject && <QuickCreate key={data.project.id} projectId={data.project.id} renders={renders} onRender={receiveRender} />}
+        {tab === "Film Engine" && <FilmEngine key={data.project.id} production={data} onCast={() => setTab('Characters')} />}
         {tab === "Overview" && data.project.id === YARD_PROJECT_ID && (
           <section className="panel">
             <span className="eyebrow">THE YARD · ANIMATION WORKSPACE</span>
@@ -1053,6 +1114,7 @@ function App() {
             cancelQueuedEntry={cancelQueuedEntry}
           />
         )}
+        </>}
       </main>
 
       {character && (

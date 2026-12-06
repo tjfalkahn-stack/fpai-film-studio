@@ -748,3 +748,12 @@ svg{display:block}
 .quickCreateResults small{color:#b8afc2;overflow-wrap:anywhere}
 .quickCreateResults a{display:inline-block;text-align:center;text-decoration:none}
 @media(max-width:760px){.quickCreateGrid,.quickCreateFrames{grid-template-columns:1fr}.quickCreateDrop{min-height:220px}.quickCreateDrop img{height:240px}}
+
+/* Project entry: no implicit production or render destination. */
+.projectChooser { max-width: 54rem; display: grid; gap: 1.15rem; }
+.projectChooser h1 { margin: 0; }
+.projectChooser p { margin: 0; }
+.projectCreateForm { display: flex; align-items: end; gap: .8rem; flex-wrap: wrap; }
+.projectCreateForm label { display: grid; gap: .4rem; flex: 1 1 16rem; }
+.projectList { display: flex; flex-wrap: wrap; gap: .65rem; }
+.projectChooser details > button { margin-top: .75rem; }

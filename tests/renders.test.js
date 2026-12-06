@@ -532,7 +532,7 @@ test("The Yard has an isolated render list and blocks paid jobs before provider 
   const yard = await call(`/api/renders?projectId=${YARD_PROJECT_ID}`);
   assert.equal(yard.data.renders.length, 1);
   assert.equal(yard.data.renders[0].projectId, YARD_PROJECT_ID);
-  const enemies = await call("/api/renders");
+  const enemies = await call("/api/renders?projectId=enemies-closer-ep01");
   assert.ok(enemies.data.renders.every((render) => render.projectId !== YARD_PROJECT_ID));
   assert.equal(network.mock.callCount(), 0);
 });
