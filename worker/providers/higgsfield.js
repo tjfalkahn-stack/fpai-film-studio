@@ -2,6 +2,8 @@ import { ProviderError, fail } from "./contract.js";
 import { serveHiggsfieldInput, signedHiggsfieldInputUrl } from "./higgsfieldInput.js";
 import { referenceVideoExists, signedReferenceVideoUrl } from "../referenceVideos.js";
 
+import { COUNTRY_CUTIE_WAN } from "../countryCutieHiggsfield.js";
+
 const ORIGIN = "https://api.higgsfield.ai";
 const seconds = (minimum, maximum) => Array.from({ length: maximum - minimum + 1 }, (_, index) => minimum + index);
 export const HIGGSFIELD_MODELS = Object.freeze({
@@ -11,6 +13,7 @@ export const HIGGSFIELD_MODELS = Object.freeze({
   "higgsfield-kling-3-pro-text": { model: "kling-video/v3.0/pro/text-to-video", label: "Kling 3.0 Pro · text", kind: "text", resolutions: ["1080p"], durations: seconds(3, 15), price: "HIGGSFIELD_KLING3_PRO" },
   "higgsfield-seedance-2.5-text": { model: "bytedance/seedance-2.5/text-to-video", label: "Seedance 2.5 · text", kind: "text", resolutions: ["720p", "480p"], durations: seconds(4, 30), price: "HIGGSFIELD_SEEDANCE25" },
   "higgsfield-seedance-2.5-image": { model: "bytedance/seedance-2.5/image-to-video", label: "Seedance 2.5 · image", kind: "image", resolutions: ["720p", "480p"], durations: seconds(4, 30), price: "HIGGSFIELD_SEEDANCE25" },
+  [COUNTRY_CUTIE_WAN]: { model: "wan/v2.7/image-to-video", label: "Wan 2.7 · original-audio performance", kind: "image", resolutions: ["720p"], durations: [9], price: "HIGGSFIELD_WAN27" },
   "higgsfield-genjutsu-motion": { model: "higgsfield/genjutsu/motion-transfer/v1.0", label: "Genjutsu · motion transfer", kind: "motion", resolutions: ["720p", "480p", "1080p"], durations: seconds(1, 30), price: "HIGGSFIELD_GENJUTSU" },
 });
 export const isHiggsfieldProvider = (id) => Object.hasOwn(HIGGSFIELD_MODELS, id);
@@ -107,7 +110,7 @@ async function verifySignedInputs(env, urls) {
     const served = await serveHiggsfieldInput(new Request(href), env);
     if (!served || served.status !== 200) throw new Error("stored image is not readable");
     const type = served.headers.get("content-type");
-    if (!["image/png", "image/jpeg"].includes(type)) throw new Error("stored image is not readable");
+    if (!["image/png", "image/jpeg", "audio/mpeg"].includes(type)) throw new Error("stored image is not readable");
     const body = await served.arrayBuffer();
     if (!body.byteLength) throw new Error("stored image is not readable");
   }
@@ -143,6 +146,7 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
       if (!refs.length || refs.length > 8) fail("INVALID_REFERENCES", "Motion transfer needs one to eight reference images.");
       motionVideoRef(input);
     }
+    if (id === COUNTRY_CUTIE_WAN && !input.sourceAudio) fail("INVALID_AUDIO", "Add the approved song excerpt.");
     const sound = input.generateAudio === false ? "SILENT" : "AUDIO";
     const rateKey = spec.kind === "motion"
       ? `${spec.price}_${input.resolution}_RATE_PER_SECOND_USD`.toUpperCase()
@@ -153,6 +157,7 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
     // Explicit Worker variables override these when the owner's account differs.
     const publishedRate = spec.kind === "motion"
       ? { "480p": 0.318, "720p": 0.681, "1080p": 1.632 }[input.resolution]
+      : id === COUNTRY_CUTIE_WAN ? 0.10
       : spec.price === "HIGGSFIELD_SEEDANCE25"
         ? Number((Math.ceil((input.resolution === "480p" ? 854 * 480 : 1280 * 720) * 24 / 1024) * 0.0214 / 1000).toFixed(5))
         : spec.price === "HIGGSFIELD_KLING3_PRO"
@@ -167,6 +172,7 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
       id, label: `Higgsfield · ${spec.label}`, model, inputKind: spec.kind,
       paid: true, providerFamily: "higgsfield", durations: spec.durations, resolutions: spec.resolutions,
       aspectRatios: ["16:9", "9:16"], maxReferences: spec.kind === "motion" ? 8 : spec.kind === "image" ? 1 : 0,
+      ...(id === COUNTRY_CUTIE_WAN ? { audioInput: true } : {}),
       supportsEndFrame: spec.kind === "image",
       referenceImages: spec.kind !== "text", requiresStartFrame: spec.kind === "image",
       requiresVideoUrl: spec.kind === "motion", audio: spec.kind !== "motion", generateAudio: spec.kind !== "motion", cancelRunning: false,
@@ -179,6 +185,7 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
       estimate(input);
       const motionUrl = spec.kind === "motion" ? await motionVideoUrl(env, input) : null;
       const imageUrls = [];
+      let audioUrl;
       let uploadStage = "image preparation";
       try {
         if (spec.kind === "image" && input.renderId) {
@@ -190,6 +197,12 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
           uploadStage = "signed input link creation";
           for (let index = 0; index < input.referenceImages.length; index++)
             imageUrls.push(await signedHiggsfieldInputUrl(env, input.renderId, Date.now(), `ref-${index}`));
+        }
+        if (id === COUNTRY_CUTIE_WAN) {
+          uploadStage = "signed source-audio preparation";
+          if (!input.renderId) fail("INVALID_AUDIO", "Audio renders require a reserved Studio job.");
+          audioUrl = await signedHiggsfieldInputUrl(env, input.renderId, Date.now(), "audio");
+          await verifySignedInputs(env, [audioUrl]);
         }
         if (imageUrls.length && input.renderId) {
           uploadStage = "signed input verification";
@@ -223,7 +236,10 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
         // Nothing has been sent to the paid generation endpoint yet.
         throw preparationError(uploadStage, error);
       }
-      const payload = spec.kind === "motion"
+      const payload = id === COUNTRY_CUTIE_WAN
+        ? { image_url: imageUrls[0], audio_url: audioUrl, prompt: input.prompt, duration: input.duration,
+            resolution: input.resolution, prompt_extend: false, negative_prompt: "face drift, mouth distortion, floating feet, treadmill walking, abrupt cuts, text" }
+        : spec.kind === "motion"
         ? { prompt: input.prompt, video_url: motionUrl, image_urls: imageUrls, resolution: input.resolution }
         : spec.price === "HIGGSFIELD_SEEDANCE25"
           ? { prompt: input.prompt, duration: input.duration, resolution: input.resolution,
