@@ -81,6 +81,7 @@ import "./styles.css";
 import { approveTakeState, updateTakeState } from "./takeReview.js";
 import RenderPanel from "./RenderPanel.jsx";
 import QuickCreate from "./QuickCreate.jsx";
+import { COUNTRY_CUTIE_ID, countryCutieProduction } from "./countryCutieProduction.js";
 import { renderRequest, mergeRender } from "./renderClient.js";
 import FilmEngine from "./FilmEngine.jsx";
 import ReferenceLibrary from "./ReferenceLibrary.jsx";
@@ -95,8 +96,8 @@ import { YARD_PROJECT_ID, yardProduction } from "./yardProduction.js";
 import { GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID, groovesProduction, groovesProProduction } from "./groovesProduction.js";
 const GROOVES_PRO_STORAGE_KEY = "fpai-film-studio-grooves-pv-pro-v1";
 const GROOVES_STORAGE_KEY = "fpai-film-studio-grooves-pv-v1";
-const productionStorage = (id) => id === GROOVES_PRO_PROJECT_ID ? GROOVES_PRO_STORAGE_KEY : id === GROOVES_PROJECT_ID ? GROOVES_STORAGE_KEY : id === YARD_PROJECT_ID ? YARD_STORAGE_KEY : STORAGE_KEY;
-const loadProduction = (id) => id === GROOVES_PRO_PROJECT_ID ? (JSON.parse(localStorage.getItem(GROOVES_PRO_STORAGE_KEY) || "null") || groovesProProduction) : id === GROOVES_PROJECT_ID ? (JSON.parse(localStorage.getItem(GROOVES_STORAGE_KEY) || "null") || groovesProduction) : id === YARD_PROJECT_ID ? migrateYardData() : migrateData();
+const productionStorage = (id) => id === COUNTRY_CUTIE_ID ? "fpai-film-studio-country-cutie-v1" : id === GROOVES_PRO_PROJECT_ID ? GROOVES_PRO_STORAGE_KEY : id === GROOVES_PROJECT_ID ? GROOVES_STORAGE_KEY : id === YARD_PROJECT_ID ? YARD_STORAGE_KEY : STORAGE_KEY;
+const loadProduction = (id) => id === COUNTRY_CUTIE_ID ? (JSON.parse(localStorage.getItem(productionStorage(id)) || "null") || countryCutieProduction) : id === GROOVES_PRO_PROJECT_ID ? (JSON.parse(localStorage.getItem(GROOVES_PRO_STORAGE_KEY) || "null") || groovesProProduction) : id === GROOVES_PROJECT_ID ? (JSON.parse(localStorage.getItem(GROOVES_STORAGE_KEY) || "null") || groovesProduction) : id === YARD_PROJECT_ID ? migrateYardData() : migrateData();
 const STORAGE_KEY = "fpai-film-studio-v1.2";
 const YARD_STORAGE_KEY = "fpai-film-studio-the-yard-v1";
 const ACTIVE_PRODUCTION_KEY = "fpai-film-studio-active-production";
@@ -330,7 +331,7 @@ function migrateYardData() {
 }
 
 function useData() {
-  const [activeId, setActiveId] = useState(() => [YARD_PROJECT_ID, GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(localStorage.getItem(ACTIVE_PRODUCTION_KEY)) ? localStorage.getItem(ACTIVE_PRODUCTION_KEY) : PROJECT_ID);
+  const [activeId, setActiveId] = useState(() => [COUNTRY_CUTIE_ID, YARD_PROJECT_ID, GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(localStorage.getItem(ACTIVE_PRODUCTION_KEY)) ? localStorage.getItem(ACTIVE_PRODUCTION_KEY) : PROJECT_ID);
   const [data, setData] = useState(() => loadProduction(activeId));
   useEffect(() => {
     localStorage.setItem(productionStorage(activeId), JSON.stringify(data));
@@ -439,7 +440,7 @@ function App() {
     return () => { canceled = true; clearTimeout(timer); };
   }, [data.project.id]);
 
-  const tabs = [GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(data.project.id) ? ["Create Video", "Budget"] : data.project.id === YARD_PROJECT_ID
+  const tabs = [COUNTRY_CUTIE_ID, GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(data.project.id) ? ["Create Video", "Budget"] : data.project.id === YARD_PROJECT_ID
     ? ["Create Video", "Overview", "Economy", "Scenes", "Shots", "Takes", "Assets", "Continuity", "Router", "Budget"]
     : ["Create Video", "Overview", "Film Engine", "Economy", "Characters", "Scenes", "Shots", "Takes", "Assets", "Continuity", "Router", "Budget"];
   const character = data.characters.find((item) => item.id === characterId) || null;
@@ -873,6 +874,7 @@ function App() {
         <label className="productionPicker">PRODUCTION
           <select value={data.project.id} onChange={(event) => { setShotId(null); setCharacterId(null); setPackageShotId(null); setRenders([]); setTab("Create Video"); switchProduction(event.target.value); }}>
             <option value={PROJECT_ID}>Enemies Closer</option>
+            <option value={COUNTRY_CUTIE_ID}>Baby Queen · Country Cutie</option>
             <option value={YARD_PROJECT_ID}>The Yard Is Home</option>
             <option value={GROOVES_PROJECT_ID}>Grooves PV</option>
             <option value={GROOVES_PRO_PROJECT_ID}>Grooves PV Pro</option>

@@ -1,3 +1,6 @@
+import { authorizeStudio } from "./auth.js";
+import { COUNTRY_CUTIE_OWNER_HEADER } from "../src/countryCutieProduction.js";
+
 const DEFAULT_ADAPTER_URL = "https://fpai-film-studio-video-adapter.tjfalkahn.workers.dev";
 
 const PROXY_HEADER_ALLOWLIST = ["content-type", "accept", "range", "if-range", "content-length", "x-fpai-owner-override"];
@@ -102,6 +105,10 @@ async function proxyToAdapter(request, env) {
 
   try {
     const fetcher = via === "service-binding" ? env.VIDEO_ADAPTER : globalThis;
+    if (new URL(request.url).pathname.startsWith("/api/renders") && await authorizeStudio(request, env)) {
+      // Not in PROXY_HEADER_ALLOWLIST: a caller cannot inject this header.
+      proxyRequest.headers.set(COUNTRY_CUTIE_OWNER_HEADER, "verified");
+    }
     const response = await fetcher.fetch(proxyRequest);
     logProxy("response", {
       target,

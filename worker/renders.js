@@ -1,3 +1,4 @@
+import { COUNTRY_CUTIE_ID, COUNTRY_CUTIE_SESSION, COUNTRY_CUTIE_CAP, COUNTRY_CUTIE_PERFORMANCE, COUNTRY_CUTIE_OWNER_HEADER, countryCutieInputAllowed } from "../src/countryCutieProduction.js";
 import { GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID, GROOVES_COMBINED_CAP_USD, groovesPlanFor } from "../src/groovesProduction.js";
 import { bindMotionVideoDuration } from "./referenceVideos.js";
 import { isHiggsfieldProvider, higgsfieldConfigured, higgsfieldLiveEnabled } from "./providers/higgsfield.js";
@@ -50,7 +51,7 @@ const yardTrialFor = (shotId, provider) => {
     return { ...YARD_LAMAR_PRO_TEST, shotId, provider, duration: 8, maxEstimatedCostUsd: 0.96 };
   return null;
 };
-const allowedProject = (id, env, provider) => id === config(env).projectId || id === YARD_PROJECT_ID || Boolean(groovesPlanFor(id)) || (isHiggsfieldProvider(provider) && typeof id === "string" && /^[a-zA-Z0-9_-]{1,120}$/.test(id));
+const allowedProject = (id, env, provider) => id === COUNTRY_CUTIE_ID || id === config(env).projectId || id === YARD_PROJECT_ID || Boolean(groovesPlanFor(id)) || (isHiggsfieldProvider(provider) && typeof id === "string" && /^[a-zA-Z0-9_-]{1,120}$/.test(id));
 const dbOf = (env) =>
   env.GENERATION_DB ||
   fail("STORAGE_CONFIG", "Render database is not configured.", 503);
@@ -496,11 +497,19 @@ function authorizeYardJob(input, quote, env) {
   if (mismatches.length || input.referenceImages.length !== 1 || quote.estimatedCost > plan.maxEstimatedCostUsd)
     fail("YARD_RENDER_GATE", `This Yard route requires ${plan.duration} seconds, ${plan.resolution} portrait, ${plan.provider}, one start frame, and at most $${plan.maxEstimatedCostUsd.toFixed(2)} per take.`, 403);
 }
+function requireCountryCutieOwner(projectId, request) {
+  if (projectId === COUNTRY_CUTIE_ID && request.headers.get(COUNTRY_CUTIE_OWNER_HEADER) !== "verified")
+    fail("PROJECT_OWNER_REQUIRED", "Sign in through Studio’s owner Access to open Country Cutie.", 401);
+}
 async function create(request, env) {
   const body = await readBody(request);
+  requireCountryCutieOwner(body.projectId, request);
   const { input, provider } = await inputFrom(body, env);
+  const countryCutie = input.projectId === COUNTRY_CUTIE_ID;
   const policy = config(env);
   const quote = provider.estimate(input);
+  if (countryCutie && !countryCutieInputAllowed(input, quote.estimatedCost))
+    fail("COUNTRY_CUTIE_PLAN", "Use the approved model, portrait settings, duration, and inputs for this shot.", 409);
   if (quote.rationale) input.routingRationale = quote.rationale;
   if (quote.rationale?.endpointId) input.seedanceEndpoint = quote.rationale.endpointId;
   if (body.estimateOnly === true)
@@ -552,7 +561,7 @@ async function create(request, env) {
   )
     fail("INVALID_INPUT", "A stable requestKey is required.");
   liveGate(input, provider, env);
-  if (!isHiggsfieldProvider(input.provider) && body.acceptedCost !== quote.estimatedCost)
+  if ((countryCutie || !isHiggsfieldProvider(input.provider)) && body.acceptedCost !== quote.estimatedCost)
     fail(
       "QUOTE_CHANGED",
       "Review and accept the current cost before rendering.",
@@ -659,6 +668,11 @@ async function create(request, env) {
         AND (SELECT COALESCE(SUM(COALESCE(actual_cost,0)+reserved_cost),0) FROM renders WHERE project_id IN (?,?)) +
             (SELECT COALESCE(SUM(actual_cost+reserved_cost),0) FROM generation_jobs WHERE project_id IN (?,?)) + ? <= ?
       ))
+      AND (?=0 OR (
+        NOT EXISTS (SELECT 1 FROM renders WHERE project_id=? AND session_id=? AND shot_id=?)
+        AND (?=? OR EXISTS (SELECT 1 FROM renders WHERE project_id=? AND session_id=? AND shot_id=? AND status='completed' AND output_key IS NOT NULL))
+        AND (SELECT COALESCE(SUM(COALESCE(actual_cost,0)+reserved_cost),0) FROM renders WHERE session_id=?) + ? <= ?
+      ))
     ON CONFLICT(project_id,request_key) DO NOTHING`,
     )
     .bind(
@@ -718,6 +732,18 @@ async function create(request, env) {
       GROOVES_PRO_PROJECT_ID,
       quote.estimatedCost,
       GROOVES_COMBINED_CAP_USD,
+      countryCutie ? 1 : 0,
+      COUNTRY_CUTIE_ID,
+      COUNTRY_CUTIE_SESSION,
+      input.shotId,
+      input.shotId,
+      COUNTRY_CUTIE_PERFORMANCE,
+      COUNTRY_CUTIE_ID,
+      COUNTRY_CUTIE_SESSION,
+      COUNTRY_CUTIE_PERFORMANCE,
+      COUNTRY_CUTIE_SESSION,
+      quote.estimatedCost,
+      COUNTRY_CUTIE_CAP,
     )
     .run();
   const row = await db
@@ -756,6 +782,7 @@ async function create(request, env) {
         );
       }
     }
+    if (countryCutie) fail("COUNTRY_CUTIE_LIMIT", "Country Cutie requires the completed performance first, one take per shot, and a separate $3.16 cap.", 409);
     fail(
       "COST_CEILING",
       "Session or project ceiling would be exceeded, including reserved renders.",
@@ -1089,6 +1116,7 @@ export async function renderRoutes(request, env) {
       return await create(request, env);
     if (url.pathname === "/api/renders" && request.method === "GET") {
       const projectId = url.searchParams.get("projectId") || config(env).projectId;
+      requireCountryCutieOwner(projectId, request);
       if (!allowedProject(projectId, env, "higgsfield-kling-3-pro")) fail("PROJECT_SCOPE", "Project is not enabled for this render service.", 403);
       const rows = await dbOf(env)
         .prepare(
@@ -1106,6 +1134,7 @@ export async function renderRoutes(request, env) {
     let row = await get(env, match[1]);
     if (!row || !allowedProject(row.project_id, env, row.provider))
       fail("NOT_FOUND", "Render not found.", 404);
+    requireCountryCutieOwner(row.project_id, request);
     if (match[2] === "asset" && request.method === "GET")
       return await asset(request, env, row);
     if (match[2] === "recover" && request.method === "POST")
@@ -1133,6 +1162,7 @@ export function singleRenderCeiling(input, defaultCeiling) {
 }
 
 export function reservationSessionFor(input, policy) {
+  if (input.projectId === COUNTRY_CUTIE_ID) return COUNTRY_CUTIE_SESSION;
   if (groovesPlanFor(input.projectId)) return groovesPlanFor(input.projectId).sessionId;
   if (approvedMascotDirect(input)) return "yard-mascot-motion-2026-10-05";
   return input.projectId === YARD_PROJECT_ID && input.sceneId === "YARD" && Boolean(yardTrialFor(input.shotId, input.provider))
