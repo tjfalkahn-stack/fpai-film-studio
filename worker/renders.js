@@ -1088,7 +1088,8 @@ export async function renderRoutes(request, env) {
     if (url.pathname === "/api/renders" && request.method === "POST")
       return await create(request, env);
     if (url.pathname === "/api/renders" && request.method === "GET") {
-      const projectId = url.searchParams.get("projectId") || config(env).projectId;
+      const projectId = url.searchParams.get("projectId");
+      if (!projectId) fail("PROJECT_REQUIRED", "Choose a project to view its renders.", 400);
       if (!allowedProject(projectId, env, "higgsfield-kling-3-pro")) fail("PROJECT_SCOPE", "Project is not enabled for this render service.", 403);
       const rows = await dbOf(env)
         .prepare(
