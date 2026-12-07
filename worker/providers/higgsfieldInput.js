@@ -13,7 +13,7 @@ function signatureBytes(value) {
 
 export async function signedHiggsfieldInputUrl(env, renderId, now = Date.now(), frame = "start") {
   if (!/^[a-f0-9-]{36}$/i.test(renderId || "")) throw new Error("Render ID required for signed image input.");
-  if (!["start", "end"].includes(frame) && !/^ref-[0-7]$/.test(frame)) throw new Error("Invalid image frame.");
+  if (!["start", "end", "audio"].includes(frame) && !/^ref-[0-7]$/.test(frame)) throw new Error("Invalid image frame.");
   const expires = Math.floor(now / 1000) + 3600;
   const signedValue = `${renderId}:${expires}${frame === "start" ? "" : `:${frame}`}`;
   const signature = await crypto.subtle.sign("HMAC", await signingKey(env.FPAI_CONTROL_TOKEN), encoder.encode(signedValue));
@@ -33,7 +33,7 @@ export async function serveHiggsfieldInput(request, env, now = Date.now()) {
   if (!match || !["GET", "HEAD"].includes(request.method)) return null;
   const expires = url.searchParams.get("expires");
   const frame = url.searchParams.get("frame") || "start";
-  if (!["start", "end"].includes(frame) && !/^ref-[0-7]$/.test(frame)) return new Response("Unavailable", { status: 404 });
+  if (!["start", "end", "audio"].includes(frame) && !/^ref-[0-7]$/.test(frame)) return new Response("Unavailable", { status: 404 });
   const bytes = signatureBytes(url.searchParams.get("signature"));
   if (!/^\d{10}$/.test(expires || "") || !bytes || Number(expires) <= Math.floor(now / 1000) || Number(expires) > Math.floor(now / 1000) + 3600)
     return new Response("Unavailable", { status: 404 });
@@ -43,8 +43,8 @@ export async function serveHiggsfieldInput(request, env, now = Date.now()) {
   const stored = await env.GENERATION_MEDIA?.get(`render-inputs/${match[1]}.json`);
   if (!stored) return new Response("Unavailable", { status: 404 });
   const input = await stored.json();
-  const ref = frame === "end" ? input.endFrameImage : input.referenceImages?.[frame === "start" ? 0 : Number(frame.slice(4))];
-  if (!ref || !["image/jpeg", "image/png"].includes(ref.mimeType) || typeof ref.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(ref.data))
+  const ref = frame === "audio" ? input.sourceAudio : frame === "end" ? input.endFrameImage : input.referenceImages?.[frame === "start" ? 0 : Number(frame.slice(4))];
+  if (!ref || !(frame === "audio" ? ["audio/mpeg"] : ["image/jpeg", "image/png"]).includes(ref.mimeType) || typeof ref.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(ref.data))
     return new Response("Unavailable", { status: 404 });
   const payload = Uint8Array.from(atob(ref.data), char => char.charCodeAt(0));
   const headers = {

@@ -1,3 +1,4 @@
+import { COUNTRY_CUTIE_WAN, countryCutieWanApproved } from "./countryCutieHiggsfield.js";
 import { GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID, GROOVES_COMBINED_CAP_USD, groovesPlanFor } from "../src/groovesProduction.js";
 import { bindMotionVideoDuration } from "./referenceVideos.js";
 import { isHiggsfieldProvider, higgsfieldConfigured, higgsfieldLiveEnabled } from "./providers/higgsfield.js";
@@ -501,6 +502,10 @@ async function create(request, env) {
   const { input, provider } = await inputFrom(body, env);
   const policy = config(env);
   const quote = provider.estimate(input);
+  if (input.provider === COUNTRY_CUTIE_WAN &&
+      (body.estimateOnly !== true && typeof body.requestKey !== "string" ||
+       !await countryCutieWanApproved(input, quote.estimatedCost, body.estimateOnly === true ? undefined : body.requestKey)))
+    fail("COUNTRY_CUTIE_AUDIO_SCOPE", "This route only accepts the approved Country Cutie performance take.", 403);
   if (quote.rationale) input.routingRationale = quote.rationale;
   if (quote.rationale?.endpointId) input.seedanceEndpoint = quote.rationale.endpointId;
   if (body.estimateOnly === true)
@@ -552,7 +557,7 @@ async function create(request, env) {
   )
     fail("INVALID_INPUT", "A stable requestKey is required.");
   liveGate(input, provider, env);
-  if (!isHiggsfieldProvider(input.provider) && body.acceptedCost !== quote.estimatedCost)
+  if ((input.provider === COUNTRY_CUTIE_WAN || !isHiggsfieldProvider(input.provider)) && body.acceptedCost !== quote.estimatedCost)
     fail(
       "QUOTE_CHANGED",
       "Review and accept the current cost before rendering.",
@@ -1078,7 +1083,7 @@ export async function renderRoutes(request, env) {
     if (url.pathname === "/api/renderers" && request.method === "GET") {
       const policy = config(env);
       return json({
-        providers: providers(env).map((p) => ({
+        providers: providers(env).filter(p => p.capabilities.id !== COUNTRY_CUTIE_WAN).map((p) => ({
           ...p.capabilities,
           availability: providerAvailability(p, policy, env),
         })),
