@@ -13,7 +13,7 @@ export const HIGGSFIELD_MODELS = Object.freeze({
   "higgsfield-kling-3-pro-text": { model: "kling-video/v3.0/pro/text-to-video", label: "Kling 3.0 Pro · text", kind: "text", resolutions: ["1080p"], durations: seconds(3, 15), price: "HIGGSFIELD_KLING3_PRO" },
   "higgsfield-seedance-2.5-text": { model: "bytedance/seedance-2.5/text-to-video", label: "Seedance 2.5 · text", kind: "text", resolutions: ["720p", "480p"], durations: seconds(4, 30), price: "HIGGSFIELD_SEEDANCE25" },
   "higgsfield-seedance-2.5-image": { model: "bytedance/seedance-2.5/image-to-video", label: "Seedance 2.5 · image", kind: "image", resolutions: ["720p", "480p"], durations: seconds(4, 30), price: "HIGGSFIELD_SEEDANCE25" },
-  [COUNTRY_CUTIE_WAN]: { model: "wan/v2.7/image-to-video", label: "Wan 2.7 · original-audio performance", kind: "image", resolutions: ["720p"], durations: [9], price: "HIGGSFIELD_WAN27" },
+  [COUNTRY_CUTIE_WAN]: { model: "wan/v2.7/image-to-video", label: "Wan 2.7 · original-audio performance", kind: "image", resolutions: ["720p", "1080p"], durations: [4, 9], price: "HIGGSFIELD_WAN27" },
   "higgsfield-genjutsu-motion": { model: "higgsfield/genjutsu/motion-transfer/v1.0", label: "Genjutsu · motion transfer", kind: "motion", resolutions: ["720p", "480p", "1080p"], durations: seconds(1, 30), price: "HIGGSFIELD_GENJUTSU" },
 });
 export const isHiggsfieldProvider = (id) => Object.hasOwn(HIGGSFIELD_MODELS, id);
@@ -150,6 +150,8 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
     const sound = input.generateAudio === false ? "SILENT" : "AUDIO";
     const rateKey = spec.kind === "motion"
       ? `${spec.price}_${input.resolution}_RATE_PER_SECOND_USD`.toUpperCase()
+      : id === COUNTRY_CUTIE_WAN && input.resolution === "1080p"
+        ? "HIGGSFIELD_WAN27_1080P_RATE_PER_SECOND_USD"
       : spec.price === "HIGGSFIELD_SEEDANCE25"
         ? `${spec.price}_${input.resolution}_${sound}_RATE_PER_SECOND_USD`.toUpperCase()
         : `${spec.price}_${sound}_RATE_PER_SECOND_USD`;
@@ -157,7 +159,7 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
     // Explicit Worker variables override these when the owner's account differs.
     const publishedRate = spec.kind === "motion"
       ? { "480p": 0.318, "720p": 0.681, "1080p": 1.632 }[input.resolution]
-      : id === COUNTRY_CUTIE_WAN ? 0.10
+      : id === COUNTRY_CUTIE_WAN ? (input.resolution === "1080p" ? 0.15 : 0.10)
       : spec.price === "HIGGSFIELD_SEEDANCE25"
         ? Number((Math.ceil((input.resolution === "480p" ? 854 * 480 : 1280 * 720) * 24 / 1024) * 0.0214 / 1000).toFixed(5))
         : spec.price === "HIGGSFIELD_KLING3_PRO"

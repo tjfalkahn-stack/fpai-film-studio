@@ -31,3 +31,18 @@ test("Higgsfield receives portrait and the signed original-audio URL, not an inv
   assert.match((await provider.start(input)).operationId,/\/status$/);
   assert.equal(await countryCutieWanApproved(input,.9),false);
 });
+
+test("native 1080p test estimates four seconds without relaxing prior audio requirements", async () => {
+  const provider = createHiggsfieldProvider({}, fetch, COUNTRY_CUTIE_WAN);
+  const input = {
+    projectId: "not-the-approved-batch", sceneId: "CREATE", shotId: "DIRECT_COUNTRY_CUTIE_07_1080_TEST",
+    resolution: "1080p", duration: 4, aspectRatio: "9:16", generateAudio: false,
+    referenceImages: [{mimeType: "image/jpeg", data: "AQID"}],
+    sourceAudio: {mimeType: "audio/mpeg", duration: 4, data: "SUQz"}
+  };
+  assert.equal(provider.estimate(input).estimatedCost, 0.60);
+  assert.ok(provider.capabilities.resolutions.includes("1080p"));
+  assert.equal(await countryCutieWanApproved(input, 0.60), false);
+  assert.equal(await countryCutieWanApproved({...input, shotId: "DIRECT_COUNTRY_CUTIE_07"}, 0.60), false);
+  assert.equal(await countryCutieWanApproved(input, 0.61), false);
+});
