@@ -17,6 +17,7 @@ import {
 } from "./film/engine.ts";
 import { extractPdf } from "./film/documents.js";
 import "./film/engine.css";
+import { isCreatorProjectId, registerCreatorProject } from "./studioProjects.js";
 import { renderRequestKey } from "./renderClient.js";
 
 const sections = [
@@ -143,7 +144,9 @@ export default function FilmEngine({ production, onCast }) {
   }
   useEffect(() => {
     let cancelled = false;
-    request(base)
+    const project = production.project;
+    const ready = isCreatorProjectId(project.id) ? registerCreatorProject(project) : Promise.resolve();
+    ready.then(() => request(base))
       .then((result) => {
         if (!cancelled) setData(result);
       })
@@ -153,7 +156,7 @@ export default function FilmEngine({ production, onCast }) {
     return () => {
       cancelled = true;
     };
-  }, [base]);
+  }, [base, production.project.title]);
   async function run(fn) {
     setBusy(true);
     setError("");
@@ -380,7 +383,7 @@ export default function FilmEngine({ production, onCast }) {
             <div className="panel">
               <h3>Source Library</h3>
               <p>
-                Screenplays, treatments, lyrics, notes, images and audio.
+                Screenplays, treatments, lyrics, notes, images, video and audio.
                 Originals are private. Maximum 24 MB per file.
               </p>
               <form
@@ -395,7 +398,7 @@ export default function FilmEngine({ production, onCast }) {
                     name="file"
                     type="file"
                     required
-                    accept=".pdf,.docx,.fdx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.wav,.mp3,.m4a,.flac,.ogg"
+                    accept=".pdf,.docx,.fdx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.mp4,.mov,.wav,.mp3,.m4a,.flac,.ogg"
                   />
                 </Field>
                 <Field label="Purpose">
@@ -407,6 +410,8 @@ export default function FilmEngine({ production, onCast }) {
                       "notes",
                       "character-reference",
                       "location-reference",
+                      "video-reference",
+                      "footage",
                       "wardrobe",
                       "prop",
                       "demo",

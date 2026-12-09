@@ -1,6 +1,7 @@
 import { renderRoutes, config as renderConfig, advance as advanceRender } from "./renders.js";
 import { characterReferenceRoutes } from "./characterReferences.js";
 import { filmRoutes } from "./filmEngine.js";
+import { studioProjectsRoute } from "./studioProjects.js";
 import { createCharacterFactoryRuntime } from "./characterFactoryRuntime.js";
 import { serveHiggsfieldInput } from "./providers/higgsfieldInput.js";
 import { probeHiggsfieldUploadConnection } from "./providers/higgsfield.js";
@@ -507,6 +508,7 @@ export default {
     const auth = authorize(request, env);
     if (!auth.ok) return json({ error: auth.error }, auth.status, cors);
     try {
+      if (url.pathname === "/api/studio-projects") return await studioProjectsRoute(request, env);
       if (url.pathname.startsWith('/api/projects/') && url.pathname.includes('/film')) {
         const response = await filmRoutes(request, env);
         if (response) return response;

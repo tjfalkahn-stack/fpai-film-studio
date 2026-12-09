@@ -37,6 +37,8 @@ const json = (body, status = 200) =>
 
 const stamp = () => new Date().toISOString();
 
+import { projectIsEnabled } from "./studioProjects.js";
+
 const SCOPE_ID = /^[a-zA-Z0-9_-]{1,100}$/;
 
 function dbOf(env) {
@@ -47,15 +49,11 @@ function mediaOf(env) {
   return env.GENERATION_MEDIA || fail("STORAGE_CONFIG", "Character media storage is not configured.", 503);
 }
 
-function expectedProject(env) {
-  return env.RENDER_PROJECT_ID || "enemies-closer-ep01";
-}
-
-function assertScope(projectId, characterId, env) {
+async function assertScope(request, projectId, characterId, env) {
   if (!SCOPE_ID.test(projectId) || !SCOPE_ID.test(characterId)) {
     fail("INVALID_INPUT", "Invalid project or character id.");
   }
-  if (projectId !== expectedProject(env)) {
+  if (!(await projectIsEnabled(request, env, projectId))) {
     fail("PROJECT_SCOPE", "Project is not enabled for this character service.", 403);
   }
 }
@@ -1095,7 +1093,7 @@ export async function characterReferenceRoutes(request, env) {
     const url = new URL(request.url);
     const matched = matchPath(url.pathname);
     if (!matched) return null;
-    assertScope(matched.projectId, matched.characterId, env);
+    await assertScope(request, matched.projectId, matched.characterId, env);
     const { projectId, characterId } = matched;
 
     if (matched.characterSheet) return await handleSheetRoute(request, env, projectId, characterId, matched);
