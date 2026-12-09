@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Upload,
   FileText,
@@ -17,6 +17,7 @@ import {
 } from "./film/engine.ts";
 import { extractPdf } from "./film/documents.js";
 import "./film/engine.css";
+import { browserFilmWorkspace } from "./film/browserWorkspace.js";
 import { renderRequestKey } from "./renderClient.js";
 
 const sections = [
@@ -40,11 +41,7 @@ async function request(path, options = {}) {
     .json()
     .catch(() => ({ error: "The studio returned an unreadable response." }));
   if (!response.ok)
-    throw new Error(
-      typeof body.error === "string"
-        ? body.error
-        : body.error?.message || `Request failed (${response.status}).`,
-    );
+    throw Object.assign(new Error(typeof body.error === "string" ? body.error : body.error?.message || `Request failed (${response.status}).`), { status: response.status });
   return body;
 }
 function Field({ label, children }) {
@@ -112,7 +109,8 @@ function RecordEditor({ record, onSave, children }) {
     </form>
   );
 }
-function DownloadButton({ href, children }) {
+function DownloadButton({ href, onDownload, children }) {
+  if (onDownload) return <button type="button" onClick={onDownload}><Download size={16} />{children}</button>;
   return (
     <a className="fe-download" href={href} download>
       <Download size={16} />
@@ -123,6 +121,37 @@ function DownloadButton({ href, children }) {
 
 export default function FilmEngine({ production, onCast }) {
   const base = `/api/projects/${encodeURIComponent(production.project.id)}/film`;
+  const scope = useRef(null);
+  const local = useMemo(() => browserFilmWorkspace(production.project), [production.project.id, production.project.title]);
+  async function projectRequest(path, options) {
+    return scope.current === "browser" ? local(path.slice(base.length).replace(/^\//, ""), options) : request(path, options);
+  }
+  async function openWorkspace() {
+    if (scope.current) return projectRequest(base);
+    if (!/^studio-[a-f0-9-]{36}$/.test(production.project.id)) {
+      try {
+        const remote = await request(base);
+        scope.current = "server";
+        return remote;
+      } catch (error) {
+        if (error.status !== 403 || error.message !== "This project is not authorized for this studio.") throw error;
+      }
+    }
+    const result = await local("");
+    scope.current = "browser";
+    return result;
+  }
+  async function downloadLocal(route, filename) {
+    const blob = await local(route);
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  }
   const [section, setSection] = useState("Overview"),
     [data, setData] = useState(null),
     [error, setError] = useState(""),
@@ -137,13 +166,13 @@ export default function FilmEngine({ production, onCast }) {
     [history, setHistory] = useState(null);
   const [pending, setPending] = useState(null);
   async function refresh() {
-    const result = await request(base);
+    const result = await openWorkspace();
     setData(result);
     return result;
   }
   useEffect(() => {
     let cancelled = false;
-    request(base)
+    openWorkspace()
       .then((result) => {
         if (!cancelled) setData(result);
       })
@@ -153,7 +182,7 @@ export default function FilmEngine({ production, onCast }) {
     return () => {
       cancelled = true;
     };
-  }, [base]);
+  }, [base, local]);
   async function run(fn) {
     setBusy(true);
     setError("");
@@ -172,7 +201,7 @@ export default function FilmEngine({ production, onCast }) {
         ? pending.key
         : renderRequestKey();
     setPending({ key, fingerprint: JSON.stringify(c) });
-    const result = await request(`${base}/commands`, {
+    const result = await projectRequest(`${base}/commands`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -203,6 +232,7 @@ export default function FilmEngine({ production, onCast }) {
         )}
       </section>
     );
+  const browserMode = data.policy?.mode === "browser";
   const state = data.state,
     script = activeScript(state),
     scenes = script?.scenes || [],
@@ -231,13 +261,13 @@ export default function FilmEngine({ production, onCast }) {
   async function upload(event) {
     const form = event.currentTarget;
     await run(async () => {
-      const result = await request(`${base}/sources`, {
+      const result = await projectRequest(`${base}/sources`, {
         method: "POST",
         body: new FormData(form),
       });
       setSourceId(result.source.id);
       await refresh();
-      setNotice("Source uploaded. The original file is preserved.");
+      setNotice(browserMode ? "Source saved to this project in this browser." : "Source uploaded. The original file is preserved.");
       form.reset();
     });
   }
@@ -247,10 +277,8 @@ export default function FilmEngine({ production, onCast }) {
       const row = sources.find((s) => s.id === id);
       if (!row) return;
       if (row.mime_type === "application/pdf") {
-        const response = await fetch(`${base}/sources/${id}/asset`, {
-          credentials: "same-origin",
-        });
-        if (!response.ok) throw new Error("Could not read the PDF.");
+        const response = browserMode ? await local(`sources/${id}/asset`) : await fetch(`${base}/sources/${id}/asset`, { credentials: "same-origin" });
+        if (!browserMode && !response.ok) throw new Error("Could not read the PDF.");
         const pdf = await import("pdfjs-dist");
         const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
         pdf.GlobalWorkerOptions.workerSrc = worker.default;
@@ -261,7 +289,7 @@ export default function FilmEngine({ production, onCast }) {
         setScriptText(result.text);
         setNotice(result.warnings.join(" "));
       } else {
-        const result = await request(`${base}/sources/${id}/text`);
+        const result = await projectRequest(`${base}/sources/${id}/text`);
         setScriptText(result.text);
         setNotice(result.warnings.join(" "));
       }
@@ -272,8 +300,9 @@ export default function FilmEngine({ production, onCast }) {
     <section className="fe-root" aria-busy={busy}>
       <div className="fe-heading">
         <div>
-          <span className="eyebrow">FILM ENGINE · MOCK WORKSPACE</span>
+          <span className="eyebrow">FILM ENGINE · {browserMode ? "BROWSER WORKSPACE" : "MOCK WORKSPACE"}</span>
           <h2>From script to delivery</h2>
+          {browserMode && <p>Sources and edits stay in this browser. Download originals before clearing site data or switching devices. Live generation is not connected here.</p>}
           <p>
             Production revision {state.revision}. Review each stage before
             moving it forward.
@@ -355,7 +384,7 @@ export default function FilmEngine({ production, onCast }) {
               <button
                 onClick={() =>
                   run(async () =>
-                    setHistory((await request(`${base}/history`)).events),
+                    setHistory((await projectRequest(`${base}/history`)).events),
                   )
                 }
               >
@@ -395,7 +424,7 @@ export default function FilmEngine({ production, onCast }) {
                     name="file"
                     type="file"
                     required
-                    accept=".pdf,.docx,.fdx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.wav,.mp3,.m4a,.flac,.ogg"
+                    accept={".pdf,.docx,.fdx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.wav,.mp3,.m4a,.flac,.ogg" + (browserMode ? ",.mp4,.mov" : "")}
                   />
                 </Field>
                 <Field label="Purpose">
@@ -409,6 +438,7 @@ export default function FilmEngine({ production, onCast }) {
                       "location-reference",
                       "wardrobe",
                       "prop",
+                      ...(browserMode ? ["footage", "motion-reference"] : []),
                       "demo",
                       "instrumental",
                       "dialogue",
@@ -440,7 +470,7 @@ export default function FilmEngine({ production, onCast }) {
                 </Field>
                 <button className="primary">
                   <Upload size={16} />
-                  Upload source
+                  {browserMode ? "Add source" : "Upload source"}
                 </button>
               </form>
             </div>
@@ -459,7 +489,7 @@ export default function FilmEngine({ production, onCast }) {
                       <Status value={s.rights_status} />
                     </div>
                     <p>{s.provenance}</p>
-                    <DownloadButton href={`${base}/sources/${s.id}/asset`}>
+                    <DownloadButton href={`${base}/sources/${s.id}/asset`} onDownload={browserMode ? () => run(() => downloadLocal(`sources/${s.id}/asset`, s.filename)) : undefined}>
                       Original file
                     </DownloadButton>
                     {/\.(pdf|docx|fdx|txt|md)$/i.test(s.filename) && (
@@ -1407,7 +1437,8 @@ export default function FilmEngine({ production, onCast }) {
             ))}
           </>
         )}
-        {section === "Generate" && (
+        {section === "Generate" && browserMode && <div className="panel"><h3>Live generation is not connected for this project</h3><p>Use Sources to bring in footage you already have. This workspace does not submit or charge for renders.</p></div>}
+        {section === "Generate" && !browserMode && (
           <>
             <div className="panel">
               <h3>Prepare and review takes</h3>
@@ -1846,7 +1877,7 @@ export default function FilmEngine({ production, onCast }) {
                       {cutDuration(c).toFixed(1)} seconds · approved cut
                     </small>
                   </div>
-                  <DownloadButton href={`${base}/delivery/${c.id}`}>
+                  <DownloadButton href={`${base}/delivery/${c.id}`} onDownload={browserMode ? () => run(() => downloadLocal(`delivery/${c.id}`, `${state.projectId}-delivery-r${state.revision}.json`)) : undefined}>
                     Download delivery package
                   </DownloadButton>
                 </div>
