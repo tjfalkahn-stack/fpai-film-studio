@@ -16,3 +16,22 @@ export function emptyProject(id, title, subtitle = "Project workspace") {
     characters: [], scenes: [], shots: [], assets: [], providers: [], ledger: [],
   };
 }
+
+export const isCreatorProjectId = (id) => typeof id === "string" && /^studio-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
+const builtInStudioIds = new Set([
+  COUNTRY_CUTIE_WORKSPACE.id,
+  "the-yard-homecoming",
+  "grooves-pv-talking-2026-10-05",
+  "grooves-pv-pro-2026-10-06",
+]);
+export const isBuiltInStudioProject = (id) => builtInStudioIds.has(id);
+export async function registerCreatorProject(project, fetcher = fetch) {
+  const response = await fetcher("/api/studio-projects", {
+    method: "POST", credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: project.id, title: project.title }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || "Studio could not register this production.");
+  return body.project;
+}

@@ -9,6 +9,7 @@ import {
   continuityReport,
 } from "../src/film/engine.ts";
 import { extractDocument } from "../src/film/documents.js";
+import { ownerStudioRequest, projectIsEnabled } from "./studioProjects.js";
 import { selectStoredCharacterReferences } from "./characterReferences.js";
 import { MOCK_VIDEO_BASE64 } from "./providers/mock-video.js";
 const mockVideoBytes = () =>
@@ -124,6 +125,8 @@ function validateFile(bytes, file) {
     mp3: () =>
       starts([73, 68, 51]) || (bytes[0] === 255 && (bytes[1] & 224) === 224),
     m4a: () => new TextDecoder().decode(bytes.slice(4, 8)) === "ftyp",
+    mp4: () => bytes.length >= 12 && new TextDecoder().decode(bytes.slice(4, 8)) === "ftyp",
+    mov: () => bytes.length >= 12 && new TextDecoder().decode(bytes.slice(4, 8)) === "ftyp",
     flac: () => new TextDecoder().decode(bytes.slice(0, 4)) === "fLaC",
     ogg: () => new TextDecoder().decode(bytes.slice(0, 4)) === "OggS",
   };
@@ -137,6 +140,8 @@ function validateFile(bytes, file) {
     wav: "audio/wav",
     mp3: "audio/mpeg",
     m4a: "audio/mp4",
+    mp4: "video/mp4",
+    mov: "video/quicktime",
     flac: "audio/flac",
     ogg: "audio/ogg",
     fdx: "application/xml",
@@ -174,6 +179,8 @@ async function upload(request, env, projectId) {
   const mime = validateFile(data, file),
     id = crypto.randomUUID(),
     key = `film/${projectId}/sources/${id}/original`;
+  if (mime.startsWith("video/") && !ownerStudioRequest(request))
+    bad("Sign in to your Film Studio workspace to upload video.", 403);
   const rights = String(form.get("rightsStatus") || "unknown");
   requireThat(
     [
@@ -567,7 +574,7 @@ export async function filmRoutes(request, env) {
   const projectId = match[1],
     path = match[2] || "";
   try {
-    if (projectId !== (env.RENDER_PROJECT_ID || "enemies-closer-ep01"))
+    if (!(await projectIsEnabled(request, env, projectId)))
       bad("This project is not authorized for this studio.", 403);
     if (!env.GENERATION_DB || !env.GENERATION_MEDIA)
       bad("Film Engine storage is not configured.", 503);

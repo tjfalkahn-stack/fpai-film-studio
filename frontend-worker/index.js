@@ -1,3 +1,5 @@
+import { authorizeStudio } from "./auth.js";
+
 const DEFAULT_ADAPTER_URL = "https://fpai-film-studio-video-adapter.tjfalkahn.workers.dev";
 
 const PROXY_HEADER_ALLOWLIST = ["content-type", "accept", "range", "if-range", "content-length", "x-fpai-owner-override"];
@@ -67,13 +69,15 @@ function looksLikeCloudflareHtml404(response) {
   return response.status === 404 && contentType.includes("text/html");
 }
 
-export function createProxyRequest(request, env) {
+export function createProxyRequest(request, env, ownerVerified = false) {
   const target = buildAdapterTarget(env, request.url);
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
+  const headers = buildProxyHeaders(request, env.FPAI_CONTROL_TOKEN);
+  if (ownerVerified) headers.set("x-fpai-verified-studio-owner", "1");
   const init = {
     method,
-    headers: buildProxyHeaders(request, env.FPAI_CONTROL_TOKEN),
+    headers,
     redirect: "manual",
   };
   if (hasBody) {
@@ -83,14 +87,14 @@ export function createProxyRequest(request, env) {
   return { target, proxyRequest: new Request(target, init) };
 }
 
-async function proxyToAdapter(request, env) {
+async function proxyToAdapter(request, env, ownerVerified) {
   if (!env.FPAI_CONTROL_TOKEN) {
     logProxy("error", { reason: "missing-frontend-control-token" });
     return jsonResponse({ error: "FPAI_CONTROL_TOKEN is not configured on the frontend Worker." }, 503);
   }
 
   const via = hasServiceBinding(env) ? "service-binding" : "http";
-  const { target, proxyRequest } = createProxyRequest(request, env);
+  const { target, proxyRequest } = createProxyRequest(request, env, ownerVerified);
 
   logProxy("request", {
     method: request.method,
@@ -151,7 +155,14 @@ export default {
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.get("origin") && request.headers.get("origin") !== url.origin) return jsonResponse({ error: "Cross-origin writes are blocked." }, 403);
 
     if (isProxyPath(url.pathname)) {
-      return proxyToAdapter(request, env);
+      const scoped = url.pathname.match(/^\/api\/projects\/([^/]+)\/(film|characters)(?:\/|$)/);
+      const ownerRoute = url.pathname === "/api/studio-projects" || Boolean(scoped);
+      const ownerVerified = ownerRoute && await authorizeStudio(request, env);
+      const legacyRoute = scoped && scoped[1] === "enemies-closer-ep01";
+      if (ownerRoute && !ownerVerified && !legacyRoute) {
+        return jsonResponse({ error: "Sign in to your Film Studio workspace to use this production." }, 403);
+      }
+      return proxyToAdapter(request, env, ownerVerified);
     }
 
     if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
