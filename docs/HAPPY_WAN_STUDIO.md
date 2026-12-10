@@ -7,8 +7,7 @@ duration and resolution controls and review the server quote before creating
 a video. At the published 1080p rate a 45-second render quotes $9.00. Do
 not retry an uncertain render without checking provider history.
 
-The browser-local Film Engine Sources library is unchanged. Its Generate tab
-links to the live Create Video screen when the owner is eligible. Select
+The browser-local Film Engine Sources library is unchanged. Its public Generate tab does not link to any sign-in. The separate operator screen submits jobs privately. Select
 local reference files in Create Video; the browser-local library does not
 automatically upload its contents. Results are associated with the selected
 project and displayed under Your videos.
@@ -36,9 +35,7 @@ project and displayed under Your videos.
 
 ## Production owner entry
 
-Open Film Engine → Generate → Open Create Video. Only the /happy-wan/
-prefix uses the owner-only Cloudflare Access application; the rest of Film
-Studio and its local Sources remain public and unchanged. The signed-in
+Operators use the separate /happy-wan/create path. It is not linked from the public Studio. Only the /happy-wan/ prefix is protected; the rest of Film Studio and its local Sources remain public and unchanged. The operator
 page uses protected routes for quotes, submission, status, and downloads.
 The Worker verifies the dedicated application's audience, in addition to
 Cloudflare's edge check; the public routes never grant Happy Wan access.
