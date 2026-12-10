@@ -87,7 +87,7 @@ export function createProxyRequest(request, env, studioAuthorized = false) {
   return { target, proxyRequest: new Request(target, init) };
 }
 
-async function proxyToAdapter(request, env) {
+async function proxyToAdapter(request, env, verified = false) {
   if (!env.FPAI_CONTROL_TOKEN) {
     logProxy("error", { reason: "missing-frontend-control-token" });
     return jsonResponse({ error: "FPAI_CONTROL_TOKEN is not configured on the frontend Worker." }, 503);
@@ -95,7 +95,6 @@ async function proxyToAdapter(request, env) {
 
   const via = hasServiceBinding(env) ? "service-binding" : "http";
   // The browser cannot supply this marker; only a verified Access assertion adds it.
-  const verified = await authorizeStudio(request, env);
   const { target, proxyRequest } = createProxyRequest(request, env, verified);
 
   logProxy("request", {
@@ -155,6 +154,19 @@ export default {
     const url = new URL(request.url);
 
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.get("origin") && request.headers.get("origin") !== url.origin) return jsonResponse({ error: "Cross-origin writes are blocked." }, 403);
+
+    // Only this dedicated Cloudflare Access path can grant paid Happy Wan access.
+    if (url.pathname.startsWith("/happy-wan/")) {
+      const upstream = url.pathname.slice("/happy-wan".length);
+      const isRenderApi = /^\/api\/(?:renderers|renders(?:\/[a-f0-9-]{36}(?:\/(?:asset|cancel|recover))?)?|higgsfield\/probe)$/.test(upstream);
+      const isPage = upstream === "/create" && ["GET", "HEAD"].includes(request.method);
+      if (!isRenderApi && !isPage) return jsonResponse({ error: "Not found." }, 404);
+      if (!await authorizeStudio(request, { ...env, ACCESS_AUD: env.HAPPY_WAN_ACCESS_AUD }))
+        return jsonResponse({ error: "Owner sign-in is required for Happy Wan." }, 403);
+      url.pathname = isPage ? "/" : upstream;
+      if (isPage) return env.ASSETS.fetch(new Request(url, request));
+      return proxyToAdapter(new Request(url, request), env, true);
+    }
 
     if (isProxyPath(url.pathname)) {
       return proxyToAdapter(request, env);

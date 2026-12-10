@@ -57,10 +57,10 @@ function RecoverPaidJob({ job, onRender }) {
   </div>;
 }
 
-export default function QuickCreate({ projectId, renders, onRender }) {
-  const grooves = groovesPlanFor(projectId);
+export default function QuickCreate({ projectId, renders, onRender, privateHappyWan = false }) {
+  const grooves = privateHappyWan ? null : groovesPlanFor(projectId);
   const [catalog, setCatalog] = useState(null);
-  const [provider, setProvider] = useState(grooves ? grooves.provider : DEFAULT_MODEL);
+  const [provider, setProvider] = useState(privateHappyWan ? "higgsfield-happy-wan" : grooves ? grooves.provider : DEFAULT_MODEL);
   const [photo, setPhoto] = useState(null);
   const [preview, setPreview] = useState("");
   const [reference, setReference] = useState(null);
@@ -89,7 +89,7 @@ export default function QuickCreate({ projectId, renders, onRender }) {
   const [dragging, setDragging] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const pending = useRef(null);
-  const options = (catalog?.providers || []).filter((item) => grooves ? item.id === grooves.provider : item.id.startsWith("higgsfield-") || item.audioInput || item.id.startsWith("veo-"));
+  const options = (catalog?.providers || []).filter((item) => privateHappyWan ? item.id === "higgsfield-happy-wan" : grooves ? item.id === grooves.provider : item.id.startsWith("higgsfield-") || item.audioInput || item.id.startsWith("veo-"));
   const selected = options.find((item) => item.id === provider);
   const isVeo = provider.startsWith("veo-");
   const isHappy = selected?.audioReference === true;
@@ -98,7 +98,7 @@ export default function QuickCreate({ projectId, renders, onRender }) {
   const isMotion = selected?.inputKind === "motion";
   const isText = selected?.inputKind === "text";
   const supportsEndFrame = Boolean(selected?.supportsEndFrame);
-  const jobs = renders.filter((item) => item.projectId === projectId && item.sceneId === "CREATE" && (item.provider.startsWith("higgsfield-") || item.provider.startsWith("ltx-") || item.provider.startsWith("veo-")));
+  const jobs = renders.filter((item) => item.projectId === projectId && item.sceneId === "CREATE" && (!privateHappyWan || item.provider === "higgsfield-happy-wan") && (item.provider.startsWith("higgsfield-") || item.provider.startsWith("ltx-") || item.provider.startsWith("veo-")));
   const uncertain = jobs.find((item) => item.status === "uncertain");
   const incompatibleInput = sourceAudio && isHappy && sourceAudio.mimeType !== "audio/mpeg" ? "Choose an MP3 for Happy Wan." :
     sourceAudio && !isLtx && !isHappy ? "Your uploaded audio needs LTX 2.5 Fast or Pro. Choose LTX to use this track, or remove it." :

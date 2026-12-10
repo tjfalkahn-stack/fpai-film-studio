@@ -267,3 +267,23 @@ test("POST /api/reference-videos forwards multipart through the service binding"
   assert.match(captured.contentType, /multipart\/form-data/);
   assert.ok(captured.body.byteLength > 0);
 });
+
+test("Happy Wan render page and API fail closed while ordinary Studio stays open", async () => {
+  let proxied = 0;
+  const env = {
+    FPAI_CONTROL_TOKEN: TOKEN,
+    ASSETS: { fetch: async () => new Response("studio") },
+    VIDEO_ADAPTER: { fetch: async (req) => {
+      proxied++;
+      assert.equal(req.headers.get("x-fpai-verified-studio-access"), null);
+      return Response.json({ ok: true });
+    } },
+  };
+  assert.equal(await (await worker.fetch(request("/"), env)).text(), "studio");
+  assert.equal((await worker.fetch(request("/happy-wan/create"), env)).status, 403);
+  assert.equal((await worker.fetch(request("/happy-wan/api/renderers", {headers: {"x-fpai-verified-studio-access": "1"}}), env)).status, 403);
+  assert.equal((await worker.fetch(request("/happy-wan/api/projects"), env)).status, 404);
+  assert.equal(proxied, 0);
+  assert.equal((await worker.fetch(request("/api/renderers"), env)).status, 200);
+  assert.equal(proxied, 1);
+});
