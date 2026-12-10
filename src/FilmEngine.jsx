@@ -1437,7 +1437,7 @@ export default function FilmEngine({ production, onCast, onLiveCreate }) {
             ))}
           </>
         )}
-        {section === "Generate" && browserMode && <div className="panel"><h3>{onLiveCreate ? "Create a live video" : "Live generation is not connected for this project"}</h3><p>{onLiveCreate ? "Open Create Video to select Happy Wan, add your references, and review the price before submitting." : "Use Sources to bring in footage you already have. This workspace does not submit or charge for renders."}</p>{onLiveCreate && <button className="primary" onClick={onLiveCreate}>Open Create Video</button>}</div>}
+        {section === "Generate" && browserMode && <div className="panel"><h3>{onLiveCreate ? "Create a live video" : "Video renders"}</h3><p>{onLiveCreate ? "Open Create Video to select Happy Wan, add your references, and review the price before submitting." : "Paid renders can be run privately for this production. You can use Sources, Edit, and Deliver here without signing in."}</p>{onLiveCreate && <button className="primary" onClick={onLiveCreate}>Open Create Video</button>}</div>}
         {section === "Generate" && !browserMode && (
           <>
             <div className="panel">

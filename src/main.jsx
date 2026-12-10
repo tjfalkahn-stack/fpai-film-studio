@@ -984,7 +984,7 @@ function App() {
         )}
 
         {tab === "Create Video" && renderProject && <QuickCreate key={data.project.id} privateHappyWan={privateHappyWan} projectId={data.project.id} renders={renders} onRender={receiveRender} />}
-        {tab === "Film Engine" && <FilmEngine key={data.project.id} production={data} onLiveCreate={privateHappyWan ? () => setTab('Create Video') : () => { window.location.assign("/happy-wan/create"); }} onCast={() => setTab('Characters')} />}
+        {tab === "Film Engine" && <FilmEngine key={data.project.id} production={data} onLiveCreate={privateHappyWan && happyWanAvailable ? () => setTab('Create Video') : undefined} onCast={() => setTab('Characters')} />}
         {tab === "Overview" && data.project.id === YARD_PROJECT_ID && (
           <section className="panel">
             <span className="eyebrow">THE YARD · ANIMATION WORKSPACE</span>
