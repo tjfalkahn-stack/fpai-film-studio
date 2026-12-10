@@ -1,3 +1,5 @@
+import { authorizeStudio } from "./auth.js";
+
 const DEFAULT_ADAPTER_URL = "https://fpai-film-studio-video-adapter.tjfalkahn.workers.dev";
 
 const PROXY_HEADER_ALLOWLIST = ["content-type", "accept", "range", "if-range", "content-length", "x-fpai-owner-override"];
@@ -67,13 +69,15 @@ function looksLikeCloudflareHtml404(response) {
   return response.status === 404 && contentType.includes("text/html");
 }
 
-export function createProxyRequest(request, env) {
+export function createProxyRequest(request, env, studioAuthorized = false) {
   const target = buildAdapterTarget(env, request.url);
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
+  const headers = buildProxyHeaders(request, env.FPAI_CONTROL_TOKEN);
+  if (studioAuthorized) headers.set("x-fpai-verified-studio-access", "1");
   const init = {
     method,
-    headers: buildProxyHeaders(request, env.FPAI_CONTROL_TOKEN),
+    headers,
     redirect: "manual",
   };
   if (hasBody) {
@@ -90,7 +94,9 @@ async function proxyToAdapter(request, env) {
   }
 
   const via = hasServiceBinding(env) ? "service-binding" : "http";
-  const { target, proxyRequest } = createProxyRequest(request, env);
+  // The browser cannot supply this marker; only a verified Access assertion adds it.
+  const verified = await authorizeStudio(request, env);
+  const { target, proxyRequest } = createProxyRequest(request, env, verified);
 
   logProxy("request", {
     method: request.method,

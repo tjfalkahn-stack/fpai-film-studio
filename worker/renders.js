@@ -1,7 +1,7 @@
 import { COUNTRY_CUTIE_WAN, countryCutieWanApproved } from "./countryCutieHiggsfield.js";
 import { GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID, GROOVES_COMBINED_CAP_USD, groovesPlanFor } from "../src/groovesProduction.js";
 import { bindMotionVideoDuration } from "./referenceVideos.js";
-import { isHiggsfieldProvider, higgsfieldConfigured, higgsfieldLiveEnabled } from "./providers/higgsfield.js";
+import { HAPPY_WAN, isHiggsfieldProvider, higgsfieldConfigured, higgsfieldLiveEnabled } from "./providers/higgsfield.js";
 import { providers, providerFor } from "./providers/index.js";
 import { fail, validateInput, ProviderError } from "./providers/contract.js";
 import { seedanceLiveEnabled } from "./providers/seedance.js";
@@ -497,8 +497,12 @@ function authorizeYardJob(input, quote, env) {
   if (mismatches.length || input.referenceImages.length !== 1 || quote.estimatedCost > plan.maxEstimatedCostUsd)
     fail("YARD_RENDER_GATE", `This Yard route requires ${plan.duration} seconds, ${plan.resolution} portrait, ${plan.provider}, one start frame, and at most $${plan.maxEstimatedCostUsd.toFixed(2)} per take.`, 403);
 }
+const verifiedStudioAccess = (request) => request.headers.get("x-fpai-verified-studio-access") === "1";
+
 async function create(request, env) {
   const body = await readBody(request);
+  if (body.provider === HAPPY_WAN && !verifiedStudioAccess(request))
+    fail("STUDIO_ACCESS_REQUIRED", "Sign in to Film Studio to use Happy Wan.", 403);
   const { input, provider } = await inputFrom(body, env);
   const policy = config(env);
   const quote = provider.estimate(input);
@@ -557,7 +561,7 @@ async function create(request, env) {
   )
     fail("INVALID_INPUT", "A stable requestKey is required.");
   liveGate(input, provider, env);
-  if ((input.provider === COUNTRY_CUTIE_WAN || !isHiggsfieldProvider(input.provider)) && body.acceptedCost !== quote.estimatedCost)
+  if (([COUNTRY_CUTIE_WAN, HAPPY_WAN].includes(input.provider) || !isHiggsfieldProvider(input.provider)) && body.acceptedCost !== quote.estimatedCost)
     fail(
       "QUOTE_CHANGED",
       "Review and accept the current cost before rendering.",
@@ -1083,7 +1087,7 @@ export async function renderRoutes(request, env) {
     if (url.pathname === "/api/renderers" && request.method === "GET") {
       const policy = config(env);
       return json({
-        providers: providers(env).filter(p => p.capabilities.id !== COUNTRY_CUTIE_WAN).map((p) => ({
+        providers: providers(env).filter(p => p.capabilities.id !== COUNTRY_CUTIE_WAN && (p.capabilities.id !== HAPPY_WAN || verifiedStudioAccess(request))).map((p) => ({
           ...p.capabilities,
           availability: providerAvailability(p, policy, env),
         })),
@@ -1102,7 +1106,7 @@ export async function renderRoutes(request, env) {
         )
         .bind(projectId)
         .all();
-      return json({ renders: rows.results.map(publicRender) });
+      return json({ renders: rows.results.filter(row => row.provider !== HAPPY_WAN || verifiedStudioAccess(request)).map(publicRender) });
     }
     const match = url.pathname.match(
       /^\/api\/renders\/([a-f0-9-]{36})(?:\/(cancel|asset|recover))?$/,
@@ -1110,7 +1114,7 @@ export async function renderRoutes(request, env) {
     if (!match)
       return json({ error: { code: "NOT_FOUND", message: "Not found." } }, 404);
     let row = await get(env, match[1]);
-    if (!row || !allowedProject(row.project_id, env, row.provider))
+    if (!row || (row.provider === HAPPY_WAN && !verifiedStudioAccess(request)) || !allowedProject(row.project_id, env, row.provider))
       fail("NOT_FOUND", "Render not found.", 404);
     if (match[2] === "asset" && request.method === "GET")
       return await asset(request, env, row);

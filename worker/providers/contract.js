@@ -41,7 +41,7 @@ export function validateInput(input, capabilities) {
   if (input.sourceAudio && !capabilities.audioInput)
     fail("UNSUPPORTED_INPUT", "This model does not accept uploaded audio.");
   for (const [key, allowed] of [
-    ["duration", input.sourceAudio && capabilities.audioInput ? null : capabilities.durations],
+    ["duration", input.sourceAudio && capabilities.audioInput && !capabilities.audioReference ? null : capabilities.durations],
     ["resolution", capabilities.resolutions],
     ["aspectRatio", capabilities.aspectRatios],
   ]) {
@@ -62,6 +62,8 @@ export function validateInput(input, capabilities) {
   input.referenceImages = refs;
   if (input.sourceAudio) {
     const audio = input.sourceAudio;
+    if (capabilities.audioReference && (audio.duration < 1 || audio.duration > 45))
+      fail("INVALID_AUDIO", "Happy Wan audio must be 1–45 seconds.");
     if (!["audio/mpeg", "audio/mp4", "audio/ogg"].includes(audio.mimeType) ||
         typeof audio.data !== "string" || audio.data.length > 4200000 ||
         !/^[A-Za-z0-9+/]+={0,2}$/.test(audio.data) ||

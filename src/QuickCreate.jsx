@@ -7,23 +7,23 @@ import { durationAfterModelSwitch, matchProviderDuration, readVideoDuration, upl
 
 const DEFAULT_MODEL = "veo-fast";
 
-async function encodePhoto(file) {
+async function encodePhoto(file, limit = START_FRAME_PROVIDER_LIMIT) {
   if (!["image/png", "image/jpeg"].includes(file.type)) throw new Error("Choose a PNG or JPEG picture.");
   if (file.size > 20 * 1024 * 1024) throw new Error("Choose a picture under 20 MB.");
   let image = file;
-  if (file.size > START_FRAME_PROVIDER_LIMIT) {
+  if (file.size > limit) {
     const bitmap = await createImageBitmap(file);
     const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1920 / bitmap.width, 1080 / bitmap.height);
+    const scale = Math.min(1, (limit < START_FRAME_PROVIDER_LIMIT ? 768 : 1920) / bitmap.width, (limit < START_FRAME_PROVIDER_LIMIT ? 768 : 1080) / bitmap.height);
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     canvas.getContext("2d", { alpha: false }).drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close?.();
-    for (const quality of [0.92, 0.86, 0.8, 0.72, 0.6]) {
+    for (const quality of [0.92, 0.86, 0.8, 0.72, 0.6, 0.45, 0.30]) {
       image = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-      if (image?.size <= START_FRAME_PROVIDER_LIMIT) break;
+      if (image?.size <= limit) break;
     }
-    if (!image || image.size > START_FRAME_PROVIDER_LIMIT) throw new Error("Picture could not be prepared under the provider's 2 MB limit.");
+    if (!image || image.size > limit) throw new Error("Picture could not be prepared within the selected reference size limit.");
   }
   const data = await new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -92,13 +92,16 @@ export default function QuickCreate({ projectId, renders, onRender }) {
   const options = (catalog?.providers || []).filter((item) => grooves ? item.id === grooves.provider : item.id.startsWith("higgsfield-") || item.audioInput || item.id.startsWith("veo-"));
   const selected = options.find((item) => item.id === provider);
   const isVeo = provider.startsWith("veo-");
-  const isLtx = Boolean(selected?.audioInput);
+  const isHappy = selected?.audioReference === true;
+  const isLtx = Boolean(selected?.audioInput) && !isHappy;
+  const [happyImages, setHappyImages] = useState([]);
   const isMotion = selected?.inputKind === "motion";
   const isText = selected?.inputKind === "text";
   const supportsEndFrame = Boolean(selected?.supportsEndFrame);
   const jobs = renders.filter((item) => item.projectId === projectId && item.sceneId === "CREATE" && (item.provider.startsWith("higgsfield-") || item.provider.startsWith("ltx-") || item.provider.startsWith("veo-")));
   const uncertain = jobs.find((item) => item.status === "uncertain");
-  const incompatibleInput = sourceAudio && !isLtx ? "Your uploaded audio needs LTX 2.5 Fast or Pro. Choose LTX to use this track, or remove it." :
+  const incompatibleInput = sourceAudio && isHappy && sourceAudio.mimeType !== "audio/mpeg" ? "Choose an MP3 for Happy Wan." :
+    sourceAudio && !isLtx && !isHappy ? "Your uploaded audio needs LTX 2.5 Fast or Pro. Choose LTX to use this track, or remove it." :
     endReference && !supportsEndFrame ? "Your end frame needs a model that accepts start and end frames. Choose Google Veo or a Higgsfield image model, or remove the end frame." :
     reference && isText ? "This text model does not use your start frame. Choose an image model or remove the start frame." :
     sourceAudio && provider === "ltx-2.5-pro" && sourceAudio.duration > 10 ? "LTX Pro accepts up to 10 seconds of audio. Choose Fast or trim the track." :
@@ -137,11 +140,25 @@ export default function QuickCreate({ projectId, renders, onRender }) {
     }
   }
 
+  async function chooseHappyImages(files) {
+    setQuote(null);
+    setHappyImages([]);
+    setError("");
+    try {
+      const list = Array.from(files);
+      if (list.length > 50) throw new Error("Choose at most 50 reference images.");
+      const prepared = [];
+      for (const file of list)
+        prepared.push({ ...(await encodePhoto(file, 120 * 1024)), name: file.name });
+      setHappyImages(prepared);
+    } catch (cause) { setError(cause.message); }
+  }
+
   async function chooseAudio(file) {
     if (!file) return;
     setSourceAudio(null); setSourceAudioName(""); setQuote(null); setError("");
     try {
-      const encoded = await encodeSourceAudio(file);
+      const encoded = await encodeSourceAudio(file, isHappy ? 45 : 20);
       setSourceAudio(encoded); setSourceAudioName(file.name);
       if (isLtx) setDuration(encoded.duration);
     } catch (cause) { setError(cause.message); }
@@ -178,12 +195,12 @@ export default function QuickCreate({ projectId, renders, onRender }) {
     return {
       projectId, sceneId: "CREATE", shotId, provider,
       prompt: prompt.trim(), duration: isMotion && referenceVideo ? referenceVideo.duration : duration, resolution, aspectRatio,
-      referenceImages: isMotion ? motionImages : (reference ? [reference] : []),
+      referenceImages: isHappy ? happyImages.map(({ mimeType, data }) => ({ mimeType, data })) : isMotion ? motionImages : (reference ? [reference] : []),
       ...(isVeo && reference ? { referenceMode: "start-frame" } : {}),
       ...(supportsEndFrame && endReference ? { endFrameImage: endReference } : {}),
       ...(isMotion && referenceVideo?.assetId ? { referenceVideos: [{ assetId: referenceVideo.assetId, mimeType: "video/mp4" }] } : {}),
       ...(isMotion && !referenceVideo?.assetId && videoUrl.trim() ? { referenceVideos: [{ url: videoUrl.trim() }] } : {}),
-      ...(isLtx && sourceAudio ? { sourceAudio } : {}),
+      ...((isLtx || isHappy) && sourceAudio ? { sourceAudio } : {}),
       generateAudio: isVeo ? true : isLtx && sourceAudio ? false : isMotion ? false : audio,
       continuity: { ready: true, animaticLocked: true, timingApproved: true, hasCharacters: false },
     };
@@ -192,14 +209,19 @@ export default function QuickCreate({ projectId, renders, onRender }) {
   useEffect(() => {
     let canceled = false;
     setQuote(null);
-    if (!catalog || incompatibleInput || !prompt.trim() || (!isText && !isVeo && !reference) || (isLtx && !sourceAudio) || (isMotion && !referenceVideo?.assetId && !/^https:\/\/[^\s]+$/i.test(videoUrl.trim()))) return;
+    if (!catalog || incompatibleInput || !prompt.trim() || (isHappy ? !happyImages.length && !sourceAudio : !isText && !isVeo && !reference) || (isLtx && !sourceAudio) || (isMotion && !referenceVideo?.assetId && !/^https:\/\/[^\s]+$/i.test(videoUrl.trim()))) return;
     const timer = setTimeout(() => {
-      renderRequest("/api/renders", { ...input("DIRECT_PREVIEW"), estimateOnly: true })
+      const body = { ...input("DIRECT_PREVIEW"), estimateOnly: true };
+      if (isHappy && new Blob([JSON.stringify(body)]).size > 8400000) {
+        setError("These inputs exceed the upload limit. Compress the MP3 or choose fewer images.");
+        return;
+      }
+      renderRequest("/api/renders", body)
         .then((result) => { if (!canceled) { setQuote(result); setError(""); } })
         .catch((cause) => { if (!canceled) setError(cause.message); });
     }, 350);
     return () => { canceled = true; clearTimeout(timer); };
-  }, [catalog, projectId, provider, reference, extraReference, endReference, prompt, duration, resolution, aspectRatio, audio, sourceAudio, videoUrl, referenceVideo, incompatibleInput]);
+  }, [catalog, projectId, provider, happyImages, reference, extraReference, endReference, prompt, duration, resolution, aspectRatio, audio, sourceAudio, videoUrl, referenceVideo, incompatibleInput]);
 
   async function generate() {
     if (!quote || busy || incompatibleInput || !ready || (grooves && jobs.length)) return;
@@ -245,7 +267,13 @@ export default function QuickCreate({ projectId, renders, onRender }) {
       <div className="quickCreateGrid">
         <div>
           <h3>Your inputs</h3>
-          <div className="quickCreateFrames">
+          {isHappy ? <div className="quickCreateAudio">
+            <label>Happy Wan reference images (up to 50 PNGs or JPEGs)
+              <input type="file" multiple accept="image/png,image/jpeg" onChange={(event) => chooseHappyImages(event.target.files)} />
+            </label>
+            {happyImages.length > 0 && <small>{happyImages.length} selected, in file-picker order.</small>}
+            {happyImages.length > 0 && <button type="button" className="ghost" onClick={() => { setHappyImages([]); setQuote(null); }}>Clear reference images</button>}
+          </div> : <div className="quickCreateFrames">
             <label className={`quickCreateDrop ${dragging ? "dragging" : ""}`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); choosePhoto(event.dataTransfer.files?.[0]); }}>
               {preview ? <img src={preview} alt={isMotion ? "First mascot reference preview" : "Start frame preview"} /> : <strong>{isMotion ? "Mascot image 1" : "Start frame"}</strong>}
               <span>{photo ? `${photo.name} · Change image` : "Drop or choose a PNG or JPEG"}</span>
@@ -263,7 +291,7 @@ export default function QuickCreate({ projectId, renders, onRender }) {
               </label>
               {endReference && <button className="ghost" type="button" onClick={() => { setEndPhoto(null); setEndReference(null); setEndPreview(""); setQuote(null); }}>Remove end frame</button>}
             </div>}
-          </div>
+          </div>}
           {isMotion && extraReference && <button className="ghost" type="button" onClick={() => { setExtraPhoto(null); setExtraReference(null); setExtraPreview(""); setQuote(null); }}>Remove second mascot image</button>}
           {isMotion && <div className="quickCreateAudio" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file?.type === "video/mp4") chooseVideo(file); }}>
             <label>Reference MP4 · motion clip (up to 32 MB)
@@ -274,10 +302,10 @@ export default function QuickCreate({ projectId, renders, onRender }) {
             {referenceVideo && <small>{videoName} · {referenceVideo.duration}s uploaded</small>}
             {referenceVideo && <button type="button" className="ghost" onClick={() => { setReferenceVideo(null); setVideoName(""); setVideoPreview(""); setQuote(null); }}>Remove MP4</button>}
           </div>}
-          <div className="quickCreateAudio" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseAudio(event.dataTransfer.files?.[0]); }}><label>Own audio · dialogue, vocals, or rap (WAV, MP3, M4A, OGG; up to 3 MB, 20 seconds)
+          <div className="quickCreateAudio" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseAudio(event.dataTransfer.files?.[0]); }}><label>{isHappy ? "Reference audio · MP3, up to 45 seconds and 3 MB" : "Own audio · dialogue, vocals, or rap (up to 20 seconds and 3 MB)"}
             <input type="file" accept=".wav,.mp3,.m4a,.ogg,audio/wav,audio/x-wav,audio/mpeg,audio/mp4,audio/ogg" onChange={(event) => chooseAudio(event.target.files?.[0])} /></label>
             <small>Drop a track here or choose a file.</small>
-            {sourceAudio && <><audio controls src={`data:${sourceAudio.mimeType};base64,${sourceAudio.data}`} /><small>{sourceAudioName} · {sourceAudio.duration}s · Select LTX to use this track.</small><button type="button" className="ghost" onClick={() => { setSourceAudio(null); setSourceAudioName(""); setQuote(null); }}>Remove audio</button></>}
+            {sourceAudio && <><audio controls src={`data:${sourceAudio.mimeType};base64,${sourceAudio.data}`} /><small>{sourceAudioName} · {sourceAudio.duration}s </small><button type="button" className="ghost" onClick={() => { setSourceAudio(null); setSourceAudioName(""); setQuote(null); }}>Remove audio</button></>}
           </div>
           <label>What should happen in the video?<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the action, camera movement, and mood…" rows={5} /></label>
         </div>
@@ -286,10 +314,10 @@ export default function QuickCreate({ projectId, renders, onRender }) {
             const next = options.find((item) => item.id === event.target.value);
             setProvider(event.target.value);
             setQuote(null);
-            setDuration(durationAfterModelSwitch(next, { referenceVideo, sourceAudio, reference }));
+            setDuration(next?.audioReference && sourceAudio ? Math.min(45, Math.round(sourceAudio.duration)) : durationAfterModelSwitch(next, { referenceVideo, sourceAudio, reference }));
             setResolution(next?.resolutions?.[0] || "720p");
-          }}>{["Google Veo", "LTX · use your audio", "Higgsfield"].map((group) => <optgroup key={group} label={group}>{options.filter((item) => group === "Google Veo" ? item.id.startsWith("veo-") : group.startsWith("LTX") ? item.audioInput : item.id.startsWith("higgsfield-")).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select></label>
-          <p className="quickCreateModelHint">{isVeo ? "Google Veo generates speech, music, and effects from the prompt. Start and end frames are optional; it cannot use an uploaded soundtrack." : isLtx ? `LTX syncs the video to your uploaded audio (${provider === "ltx-2.5-pro" ? "10" : "20"} seconds max). Add a start frame if you want.` : isMotion ? "This route uses one or two mascot stills plus an uploaded MP4 motion clip." : isText ? "This route creates from text only." : "This route animates your start frame and can generate sound."}</p>
+          }}>{["Google Veo", "LTX · use your audio", "Higgsfield"].map((group) => <optgroup key={group} label={group}>{options.filter((item) => group === "Google Veo" ? item.id.startsWith("veo-") : group.startsWith("LTX") ? item.id.startsWith("ltx-") : item.id.startsWith("higgsfield-")).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select></label>
+          <p className="quickCreateModelHint">{isVeo ? "Google Veo generates speech, music, and effects from the prompt. Start and end frames are optional; it cannot use an uploaded soundtrack." : isLtx ? `LTX syncs the video to your uploaded audio (${provider === "ltx-2.5-pro" ? "10" : "20"} seconds max). Add a start frame if you want.` : isHappy ? "Happy Wan uses reference stills and optional MP3 audio for a 2–45 second clip. Video references are not supported on this Studio route." : isMotion ? "This route uses one or two mascot stills plus an uploaded MP4 motion clip." : isText ? "This route creates from text only." : "This route animates your start frame and can generate sound."}</p>
           {isMotion && !referenceVideo && <label>Public reference video URL · optional if you uploaded an MP4<input type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="https://…/clip.mp4" /></label>}
           <div className="formGrid two">
             <label>Length{isMotion && referenceVideo ? <input value={`${referenceVideo.duration} seconds (from MP4)`} readOnly /> : isLtx && sourceAudio ? <input value={`${sourceAudio.duration} seconds (from audio)`} readOnly /> : <select disabled={grooves} value={duration} onChange={(event) => setDuration(Number(event.target.value))}>{(isVeo && (reference || resolution === "1080p") ? [8] : selected?.durations || [5]).map((value) => <option key={value} value={value}>{value} seconds</option>)}</select>}</label>

@@ -4,9 +4,11 @@ import { referenceVideoExists, signedReferenceVideoUrl } from "../referenceVideo
 
 import { COUNTRY_CUTIE_WAN } from "../countryCutieHiggsfield.js";
 
+export const HAPPY_WAN = "higgsfield-happy-wan";
 const ORIGIN = "https://api.higgsfield.ai";
 const seconds = (minimum, maximum) => Array.from({ length: maximum - minimum + 1 }, (_, index) => minimum + index);
 export const HIGGSFIELD_MODELS = Object.freeze({
+  [HAPPY_WAN]: { model: "alibaba/happy-wan/reference-to-video", label: "Happy Wan · reference to video", kind: "omni", resolutions: ["1080p", "720p", "480p"], durations: seconds(2, 45) },
   "higgsfield-kling-3-standard": { model: "kling-video/v3.0/std/image-to-video", label: "Kling 3.0 Standard · image", kind: "image", resolutions: ["720p"], durations: seconds(3, 15), price: "HIGGSFIELD_KLING3_STANDARD" },
   "higgsfield-kling-3-pro": { model: "kling-video/v3.0/pro/image-to-video", label: "Kling 3.0 Pro · image", kind: "image", resolutions: ["1080p"], durations: seconds(3, 15), price: "HIGGSFIELD_KLING3_PRO" },
   "higgsfield-kling-3-standard-text": { model: "kling-video/v3.0/std/text-to-video", label: "Kling 3.0 Standard · text", kind: "text", resolutions: ["720p"], durations: seconds(3, 15), price: "HIGGSFIELD_KLING3_STANDARD" },
@@ -139,6 +141,17 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
   const { model } = spec;
   function estimate(input) {
     const refs = input.referenceImages || [];
+    if (id === HAPPY_WAN) {
+      if (!Number.isInteger(input.duration) || !spec.durations.includes(input.duration)) fail("INVALID_INPUT", "Happy Wan requires a whole-second duration from 2 to 45.");
+      if (!refs.length && !input.sourceAudio) fail("INVALID_REFERENCES", "Add at least one image or an audio reference.");
+      if (input.referenceVideos?.length || input.environmentReferences?.length)
+        fail("UNSUPPORTED_INPUT", "Studio Happy Wan currently accepts stills and audio only.");
+      if (input.endFrameImage) fail("UNSUPPORTED_INPUT", "Use the reference image list instead of an end frame.");
+      if (input.sourceAudio && input.sourceAudio.mimeType !== "audio/mpeg") fail("INVALID_AUDIO", "Use MP3 for Happy Wan audio.");
+      const rate = { "1080p": 0.20, "720p": 0.10, "480p": 0.05 }[input.resolution];
+      if (!rate) fail("INVALID_INPUT", "Unsupported Happy Wan resolution.");
+      return { estimatedCost: Number((input.duration * rate).toFixed(2)), currency: "USD", ratePerSecond: rate, priceBasis: "published-output-seconds" };
+    }
     if (spec.kind === "image" && refs.length !== 1) fail("INVALID_REFERENCES", "This model requires one composed Shot Start Frame.");
     if (input.endFrameImage && spec.kind !== "image") fail("INVALID_REFERENCES", "This model does not accept an end frame.");
     if (spec.kind === "text" && refs.length) fail("INVALID_REFERENCES", "Text to video does not take image references.");
@@ -173,8 +186,9 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
     capabilities: {
       id, label: `Higgsfield · ${spec.label}`, model, inputKind: spec.kind,
       paid: true, providerFamily: "higgsfield", durations: spec.durations, resolutions: spec.resolutions,
-      aspectRatios: ["16:9", "9:16"], maxReferences: spec.kind === "motion" ? 8 : spec.kind === "image" ? 1 : 0,
+      aspectRatios: ["16:9", "9:16"], maxReferences: id === HAPPY_WAN ? 50 : spec.kind === "motion" ? 8 : spec.kind === "image" ? 1 : 0,
       ...(id === COUNTRY_CUTIE_WAN ? { audioInput: true } : {}),
+      ...(id === HAPPY_WAN ? { audioInput: true, audioReference: true } : {}),
       supportsEndFrame: spec.kind === "image",
       referenceImages: spec.kind !== "text", requiresStartFrame: spec.kind === "image",
       requiresVideoUrl: spec.kind === "motion", audio: spec.kind !== "motion", generateAudio: spec.kind !== "motion", cancelRunning: false,
@@ -195,12 +209,12 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
           imageUrls.push(await signedHiggsfieldInputUrl(env, input.renderId));
           if (input.endFrameImage) imageUrls.push(await signedHiggsfieldInputUrl(env, input.renderId, Date.now(), "end"));
         }
-        if (spec.kind === "motion" && input.renderId) {
+        if (["motion", "omni"].includes(spec.kind) && input.renderId) {
           uploadStage = "signed input link creation";
           for (let index = 0; index < input.referenceImages.length; index++)
             imageUrls.push(await signedHiggsfieldInputUrl(env, input.renderId, Date.now(), `ref-${index}`));
         }
-        if (id === COUNTRY_CUTIE_WAN) {
+        if (id === COUNTRY_CUTIE_WAN || id === HAPPY_WAN && input.sourceAudio) {
           uploadStage = "signed source-audio preparation";
           if (!input.renderId) fail("INVALID_AUDIO", "Audio renders require a reserved Studio job.");
           audioUrl = await signedHiggsfieldInputUrl(env, input.renderId, Date.now(), "audio");
@@ -210,7 +224,7 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
           uploadStage = "signed input verification";
           await verifySignedInputs(env, imageUrls);
         }
-        const uploadRefs = ["image", "motion"].includes(spec.kind) && input.renderId ? [] : [
+        const uploadRefs = ["image", "motion", "omni"].includes(spec.kind) && input.renderId ? [] : [
           ...(input.referenceImages || []),
           ...(spec.kind === "image" && input.endFrameImage ? [input.endFrameImage] : []),
         ];
@@ -238,7 +252,13 @@ export function createHiggsfieldProvider(env = {}, fetchImpl = fetch, route = "p
         // Nothing has been sent to the paid generation endpoint yet.
         throw preparationError(uploadStage, error);
       }
-      const payload = id === COUNTRY_CUTIE_WAN
+      const payload = id === HAPPY_WAN
+        ? { mode: "omni_reference", prompt: input.prompt, duration: input.duration,
+            resolution: input.resolution, aspect_ratio: input.aspectRatio,
+            generate_audio: input.generateAudio !== false,
+            ...(imageUrls.length ? { image_urls: imageUrls } : {}),
+            ...(audioUrl ? { audio_urls: [audioUrl] } : {}) }
+        : id === COUNTRY_CUTIE_WAN
         ? { image_url: imageUrls[0], audio_url: audioUrl, prompt: input.prompt, duration: input.duration,
             resolution: input.resolution, prompt_extend: false, negative_prompt: "face drift, mouth distortion, floating feet, treadmill walking, abrupt cuts, text" }
         : spec.kind === "motion"

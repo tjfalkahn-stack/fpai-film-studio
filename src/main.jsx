@@ -439,7 +439,15 @@ function Media({ mediaKey, type = "image", remoteUrl, assetUrl }) {
 function App() {
   const [data, setData, switchProduction, projects, createProject] = useData();
   const [newProjectName, setNewProjectName] = useState("");
-  const renderProject = currentRenderProjects.has(data.project.id);
+  const [happyWanAvailable, setHappyWanAvailable] = useState(false);
+  useEffect(() => {
+    let current = true;
+    renderRequest("/api/renderers").then((catalog) => {
+      if (current) setHappyWanAvailable(catalog.providers?.some((entry) => entry.id === "higgsfield-happy-wan") === true);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, []);
+  const renderProject = currentRenderProjects.has(data.project.id) || Boolean(happyWanAvailable && data.project.id);
   function resetProjectControls(nextTab) {
     setShotId(null); setCharacterId(null); setPackageShotId(null); setRenders([]); setTab(nextTab);
   }
@@ -490,7 +498,7 @@ function App() {
     return () => { canceled = true; clearTimeout(timer); };
   }, [data.project.id, renderProject]);
 
-  const tabs = !data.project.id ? [] : !renderProject && data.project.id !== PROJECT_ID ? ["Film Engine", "Budget"] : [GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(data.project.id) ? ["Create Video", "Budget"] : data.project.id === YARD_PROJECT_ID
+  const tabs = !data.project.id ? [] : happyWanAvailable && data.project.id !== PROJECT_ID && !currentRenderProjects.has(data.project.id) ? ["Film Engine", "Create Video", "Budget"] : !renderProject && data.project.id !== PROJECT_ID ? ["Film Engine", "Budget"] : [GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID].includes(data.project.id) ? ["Create Video", "Budget"] : data.project.id === YARD_PROJECT_ID
     ? ["Create Video", "Overview", "Economy", "Scenes", "Shots", "Takes", "Assets", "Continuity", "Router", "Budget"]
     : ["Overview", "Film Engine", "Economy", "Characters", "Scenes", "Shots", "Takes", "Assets", "Continuity", "Router", "Budget"];
   const character = data.characters.find((item) => item.id === characterId) || null;
@@ -975,7 +983,7 @@ function App() {
         )}
 
         {tab === "Create Video" && renderProject && <QuickCreate key={data.project.id} projectId={data.project.id} renders={renders} onRender={receiveRender} />}
-        {tab === "Film Engine" && <FilmEngine key={data.project.id} production={data} onCast={() => setTab('Characters')} />}
+        {tab === "Film Engine" && <FilmEngine key={data.project.id} production={data} onLiveCreate={happyWanAvailable && !currentRenderProjects.has(data.project.id) ? () => setTab('Create Video') : undefined} onCast={() => setTab('Characters')} />}
         {tab === "Overview" && data.project.id === YARD_PROJECT_ID && (
           <section className="panel">
             <span className="eyebrow">THE YARD · ANIMATION WORKSPACE</span>
