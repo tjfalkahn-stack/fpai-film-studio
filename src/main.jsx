@@ -82,7 +82,7 @@ import { approveTakeState, updateTakeState } from "./takeReview.js";
 import RenderPanel from "./RenderPanel.jsx";
 import QuickCreate from "./QuickCreate.jsx";
 import { CREATOR_PROJECTS_KEY, COUNTRY_CUTIE_WORKSPACE, byProjectStorage, readCreatorProjects, selectedProject, emptyProject } from "./studioProjects.js";
-import { renderRequest, mergeRender } from "./renderClient.js";
+import { renderRequest, mergeRender, isPrivateHappyWan } from "./renderClient.js";
 import FilmEngine from "./FilmEngine.jsx";
 import ReferenceLibrary from "./ReferenceLibrary.jsx";
 import ProductionCharacterSheet from "./ProductionCharacterSheet.jsx";
@@ -438,6 +438,7 @@ function Media({ mediaKey, type = "image", remoteUrl, assetUrl }) {
 
 function App() {
   const [data, setData, switchProduction, projects, createProject] = useData();
+  const privateHappyWan = isPrivateHappyWan();
   const [newProjectName, setNewProjectName] = useState("");
   const [happyWanAvailable, setHappyWanAvailable] = useState(false);
   useEffect(() => {
@@ -452,7 +453,7 @@ function App() {
     setShotId(null); setCharacterId(null); setPackageShotId(null); setRenders([]); setTab(nextTab);
   }
   function openProject(id) {
-    resetProjectControls(currentRenderProjects.has(id) ? "Create Video" : "Film Engine");
+    resetProjectControls(privateHappyWan || currentRenderProjects.has(id) ? "Create Video" : "Film Engine");
     switchProduction(id);
   }
   function addProject(event) {
@@ -460,7 +461,7 @@ function App() {
     if (!newProjectName.trim()) return;
     resetProjectControls("Film Engine"); createProject(newProjectName); setNewProjectName("");
   }
-  const [tab, setTab] = useState(() => renderProject ? "Create Video" : "Film Engine");
+  const [tab, setTab] = useState(() => privateHappyWan || renderProject ? "Create Video" : "Film Engine");
   const [characterId, setCharacterId] = useState(null);
   const [shotId, setShotId] = useState(null);
   const [packageShotId, setPackageShotId] = useState(null);
@@ -982,8 +983,8 @@ function App() {
           </section>
         )}
 
-        {tab === "Create Video" && renderProject && <QuickCreate key={data.project.id} projectId={data.project.id} renders={renders} onRender={receiveRender} />}
-        {tab === "Film Engine" && <FilmEngine key={data.project.id} production={data} onLiveCreate={happyWanAvailable && !currentRenderProjects.has(data.project.id) ? () => setTab('Create Video') : undefined} onCast={() => setTab('Characters')} />}
+        {tab === "Create Video" && renderProject && <QuickCreate key={data.project.id} privateHappyWan={privateHappyWan} projectId={data.project.id} renders={renders} onRender={receiveRender} />}
+        {tab === "Film Engine" && <FilmEngine key={data.project.id} production={data} onLiveCreate={privateHappyWan ? () => setTab('Create Video') : () => { window.location.assign("/happy-wan/create"); }} onCast={() => setTab('Characters')} />}
         {tab === "Overview" && data.project.id === YARD_PROJECT_ID && (
           <section className="panel">
             <span className="eyebrow">THE YARD · ANIMATION WORKSPACE</span>

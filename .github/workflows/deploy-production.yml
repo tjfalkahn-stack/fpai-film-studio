@@ -43,6 +43,7 @@ jobs:
           [vars]
           # Preserve the existing live-rendering gates with --keep-vars below.
           # Missing values fail closed in the adapter on a fresh deployment.
+          HIGGSFIELD_HAPPY_WAN_ENABLED = "true"
           MOCK_E2E_VERIFIED = "true"
           RENDER_PROJECT_ID = "enemies-closer-ep01"
           RENDER_PROJECT_CEILING_USD = "25"

@@ -27,9 +27,10 @@ export function renderRequestKey(cryptoApi = globalThis.crypto) {
   ).join("");
 }
 
+export const isPrivateHappyWan = (pathname = globalThis.location?.pathname) => pathname === "/happy-wan/create";
 export async function renderRequest(path, body) {
   const response = await fetch(
-    path,
+    isPrivateHappyWan() && /^\/api\/(renderers|renders|higgsfield\/probe)([/?]|$)/.test(path) ? `/happy-wan${path}` : path,
     body === undefined
       ? {}
       : {

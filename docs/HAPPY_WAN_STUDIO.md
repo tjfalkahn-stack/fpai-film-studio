@@ -33,3 +33,12 @@ project and displayed under Your videos.
 - Current limitations: still references and one MP3; no motion-reference
   video, automatic Sources import, or paid retries. The existing request-size
   limit applies in addition to the per-file and model reference limits.
+
+## Production owner entry
+
+Open Film Engine → Generate → Open Create Video. Only the /happy-wan/
+prefix uses the owner-only Cloudflare Access application; the rest of Film
+Studio and its local Sources remain public and unchanged. The signed-in
+page uses protected routes for quotes, submission, status, and downloads.
+The Worker verifies the dedicated application's audience, in addition to
+Cloudflare's edge check; the public routes never grant Happy Wan access.

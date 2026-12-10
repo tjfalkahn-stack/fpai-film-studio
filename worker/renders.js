@@ -201,7 +201,7 @@ export function providerLiveEnabled(provider, env) {
 }
 export function publicRender(row) {
   const input = JSON.parse(row.input_json);
-  const capabilities = providerFor(row.provider, {}).capabilities;
+  const capabilities = providerFor(row.provider, { HIGGSFIELD_HAPPY_WAN_ENABLED: "true" }).capabilities;
   const selection = input.characterReferenceSelection || null;
   return {
     id: row.id,
@@ -224,7 +224,7 @@ export function publicRender(row) {
     resolution: input.resolution,
     aspectRatio: input.aspectRatio,
     outputAsset: row.output_key
-      ? { url: `/api/renders/${row.id}/asset`, mimeType: "video/mp4" }
+      ? { url: `${row.provider === HAPPY_WAN ? "/happy-wan" : ""}/api/renders/${row.id}/asset`, mimeType: "video/mp4" }
       : null,
     error: row.error_json ? JSON.parse(row.error_json) : null,
     createdAt: row.created_at,

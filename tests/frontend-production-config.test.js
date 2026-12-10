@@ -13,6 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const valid = `# --keep-vars preserves FPAI_CONTROL_TOKEN. Do not set LOCAL_DEV.
 name = "fpai-film-studio"
 [vars]
+HAPPY_WAN_ACCESS_AUD = "a643024938c264a6df0555ca2eae63fe2bd2360b6c670bba8afb2666ea839eaa"
 ACCESS_TEAM_DOMAIN = "black-dream-df71.cloudflareaccess.com"
 ACCESS_AUD = "6e7f30290052789eb600d8f444f927c89d2159a4d3df4434777397fbd4163271"
 VIDEO_ADAPTER_URL = "https://fpai-film-studio-video-adapter.tjfalkahn.workers.dev"

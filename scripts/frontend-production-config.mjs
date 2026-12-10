@@ -70,6 +70,9 @@ export function assertFrontendProductionConfig(text) {
   if (parsed.vars.ACCESS_AUD !== PRODUCTION_ACCESS_AUD) {
     throw new Error("Production frontend ACCESS_AUD must remain the owner Access application AUD.");
   }
+  if (!/^[a-f0-9]{64}$/.test(parsed.vars.HAPPY_WAN_ACCESS_AUD || "") || parsed.vars.HAPPY_WAN_ACCESS_AUD === parsed.vars.ACCESS_AUD) {
+    throw new Error("Happy Wan must use its own route-only Access audience.");
+  }
   const adapter = parsed.services.find((service) => service.binding === "VIDEO_ADAPTER");
   if (!adapter || adapter.service !== "fpai-film-studio-video-adapter") {
     throw new Error("Production frontend must keep the VIDEO_ADAPTER service binding.");
