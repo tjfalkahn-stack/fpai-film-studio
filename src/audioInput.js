@@ -1,6 +1,6 @@
 export const AUDIO_LIMIT = 3 * 1024 * 1024;
 
-export async function encodeSourceAudio(file) {
+export async function encodeSourceAudio(file, maxSeconds = 20) {
   if (!file) return null;
   const mimeType = file.type === "audio/x-m4a" ? "audio/mp4" : file.type;
   if (!["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp4", "audio/ogg"].includes(mimeType))
@@ -17,8 +17,8 @@ export async function encodeSourceAudio(file) {
       media.src = url;
     });
   } finally { URL.revokeObjectURL(url); }
-  if (!Number.isFinite(duration) || duration < 1 || duration > 20)
-    throw new Error("Choose a 1–20 second audio clip. LTX Pro accepts up to 10 seconds.");
+  if (!Number.isFinite(duration) || duration < 1 || duration > maxSeconds)
+    throw new Error(`Choose a 1–${maxSeconds} second audio clip.`);
   const data = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(",")[1]);

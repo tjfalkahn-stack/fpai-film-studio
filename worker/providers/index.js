@@ -1,4 +1,4 @@
-import { createHiggsfieldProvider, HIGGSFIELD_MODELS } from "./higgsfield.js";
+import { createHiggsfieldProvider, HAPPY_WAN, HIGGSFIELD_MODELS } from "./higgsfield.js";
 import { createMockProvider } from "./mock.js";
 import { createVeoProvider } from "./veo.js";
 import { createComfyProvider } from "./comfy.js";
@@ -24,7 +24,7 @@ export function providers(env) {
     createVeoProvider(env),
     createVeoProvider(env, fetch, "lite"),
     createVeoProvider(env, fetch, "standard"),
-    ...Object.keys(HIGGSFIELD_MODELS).map((id) => createHiggsfieldProvider(env, fetch, id)),
+    ...Object.keys(HIGGSFIELD_MODELS).filter((id) => id !== HAPPY_WAN || env.HIGGSFIELD_HAPPY_WAN_ENABLED === "true").map((id) => createHiggsfieldProvider(env, fetch, id)),
   ];
 }
 export function providerFor(id, env) {

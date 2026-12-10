@@ -13,7 +13,7 @@ function signatureBytes(value) {
 
 export async function signedHiggsfieldInputUrl(env, renderId, now = Date.now(), frame = "start") {
   if (!/^[a-f0-9-]{36}$/i.test(renderId || "")) throw new Error("Render ID required for signed image input.");
-  if (!["start", "end", "audio"].includes(frame) && !/^ref-[0-7]$/.test(frame)) throw new Error("Invalid image frame.");
+  if (!["start", "end", "audio"].includes(frame) && !/^ref-(?:[0-9]|[1-4][0-9])$/.test(frame)) throw new Error("Invalid image frame.");
   const expires = Math.floor(now / 1000) + 3600;
   const signedValue = `${renderId}:${expires}${frame === "start" ? "" : `:${frame}`}`;
   const signature = await crypto.subtle.sign("HMAC", await signingKey(env.FPAI_CONTROL_TOKEN), encoder.encode(signedValue));
@@ -33,7 +33,7 @@ export async function serveHiggsfieldInput(request, env, now = Date.now()) {
   if (!match || !["GET", "HEAD"].includes(request.method)) return null;
   const expires = url.searchParams.get("expires");
   const frame = url.searchParams.get("frame") || "start";
-  if (!["start", "end", "audio"].includes(frame) && !/^ref-[0-7]$/.test(frame)) return new Response("Unavailable", { status: 404 });
+  if (!["start", "end", "audio"].includes(frame) && !/^ref-(?:[0-9]|[1-4][0-9])$/.test(frame)) return new Response("Unavailable", { status: 404 });
   const bytes = signatureBytes(url.searchParams.get("signature"));
   if (!/^\d{10}$/.test(expires || "") || !bytes || Number(expires) <= Math.floor(now / 1000) || Number(expires) > Math.floor(now / 1000) + 3600)
     return new Response("Unavailable", { status: 404 });
