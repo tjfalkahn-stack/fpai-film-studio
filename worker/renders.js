@@ -1,4 +1,4 @@
-import { LIPSYNC, LIPSYNC_PROJECT, lipsyncEnabled, validateApprovedLipSync } from "./providers/klingLipSync.js";
+import { LIPSYNC, LIPSYNC_PROJECT, LIPSYNC_COST, lipsyncEnabled, validateApprovedLipSync } from "./providers/klingLipSync.js";
 import { COUNTRY_CUTIE_WAN, countryCutieWanApproved } from "./countryCutieHiggsfield.js";
 import { GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID, GROOVES_COMBINED_CAP_USD, groovesPlanFor } from "../src/groovesProduction.js";
 import { bindMotionVideoDuration } from "./referenceVideos.js";
@@ -696,7 +696,7 @@ async function create(request, env) {
       policy.projectCeiling,
       reservationSessionId,
       quote.estimatedCost,
-      groovesPlanFor(input.projectId) ? Math.min(groovesPlanFor(input.projectId).cap, policy.sessionCeiling) : approvedMascotDirect(input) ? 10.08
+      input.provider === LIPSYNC ? Math.min(LIPSYNC_COST, policy.sessionCeiling) : groovesPlanFor(input.projectId) ? Math.min(groovesPlanFor(input.projectId).cap, policy.sessionCeiling) : approvedMascotDirect(input) ? 10.08
         : input.projectId === YARD_PROJECT_ID ? Math.min(policy.projectCeiling, policy.sessionCeiling)
         : enemiesVeoShot(input) ? Math.min(ENEMIES_VEO_SHOT_CEILING_USD, policy.projectCeiling)
         : enemiesProShot(input) ? Math.min(ENEMIES_PRO_SHOT_CEILING_USD, policy.projectCeiling)
@@ -1143,10 +1143,13 @@ export function approvedMascotDirect(input) {
 }
 
 export function singleRenderCeiling(input, defaultCeiling) {
+  if (input.provider === LIPSYNC) return Math.min(LIPSYNC_COST, defaultCeiling);
   return groovesPlanFor(input.projectId) ? Math.min(groovesPlanFor(input.projectId).cap, defaultCeiling) : approvedMascotDirect(input) ? 6 : defaultCeiling;
 }
 
 export function reservationSessionFor(input, policy) {
+  // Separately approved one-use budget. Exact media and request-key gate unchanged.
+  if (input.provider === LIPSYNC) return "training-day-nip-car-lipsync-2026-12-29-one-use";
   if (groovesPlanFor(input.projectId)) return groovesPlanFor(input.projectId).sessionId;
   if (approvedMascotDirect(input)) return "yard-mascot-motion-2026-10-05";
   return input.projectId === YARD_PROJECT_ID && input.sceneId === "YARD" && Boolean(yardTrialFor(input.shotId, input.provider))
