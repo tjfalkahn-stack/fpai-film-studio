@@ -49,6 +49,7 @@ test("actual Worker runtime: mock persists across restart, completes and serves 
       "comfy-video",
       "seedance-fast",
       "seedance-standard",
+      "fal-kling-lipsync",
       "ltx-2.5-fast",
       "ltx-2.5-pro",
       "veo-fast",

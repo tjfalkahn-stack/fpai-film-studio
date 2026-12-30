@@ -1,3 +1,4 @@
+import { createLipSyncProvider } from "./klingLipSync.js";
 import { createHiggsfieldProvider, HAPPY_WAN, HIGGSFIELD_MODELS } from "./higgsfield.js";
 import { createMockProvider } from "./mock.js";
 import { createVeoProvider } from "./veo.js";
@@ -19,6 +20,7 @@ export function providers(env) {
     createComfyProvider(env),
     createSeedanceFastProvider(env),
     createSeedanceStandardProvider(env),
+    createLipSyncProvider(env),
     createLtxFastProvider(env),
     createLtxProProvider(env),
     createVeoProvider(env),

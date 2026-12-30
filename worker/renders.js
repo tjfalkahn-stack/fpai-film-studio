@@ -1,3 +1,4 @@
+import { LIPSYNC, LIPSYNC_PROJECT, lipsyncEnabled, validateApprovedLipSync } from "./providers/klingLipSync.js";
 import { COUNTRY_CUTIE_WAN, countryCutieWanApproved } from "./countryCutieHiggsfield.js";
 import { GROOVES_PROJECT_ID, GROOVES_PRO_PROJECT_ID, GROOVES_COMBINED_CAP_USD, groovesPlanFor } from "../src/groovesProduction.js";
 import { bindMotionVideoDuration } from "./referenceVideos.js";
@@ -51,7 +52,7 @@ const yardTrialFor = (shotId, provider) => {
     return { ...YARD_LAMAR_PRO_TEST, shotId, provider, duration: 8, maxEstimatedCostUsd: 0.96 };
   return null;
 };
-const allowedProject = (id, env, provider) => id === config(env).projectId || id === YARD_PROJECT_ID || Boolean(groovesPlanFor(id)) || (isHiggsfieldProvider(provider) && typeof id === "string" && /^[a-zA-Z0-9_-]{1,120}$/.test(id));
+const allowedProject = (id, env, provider) => (provider === LIPSYNC && id === LIPSYNC_PROJECT) || id === config(env).projectId || id === YARD_PROJECT_ID || Boolean(groovesPlanFor(id)) || (isHiggsfieldProvider(provider) && typeof id === "string" && /^[a-zA-Z0-9_-]{1,120}$/.test(id));
 const dbOf = (env) =>
   env.GENERATION_DB ||
   fail("STORAGE_CONFIG", "Render database is not configured.", 503);
@@ -156,6 +157,7 @@ function providerAvailability(provider, policy, env) {
       return { state: "blocked", label: "BLOCKED", detail: "Render storage or control token is missing" };
     return { state: "ready", label: "READY", detail: "Veo API and protected render queue are ready" };
   }
+  if (id === LIPSYNC) return { state: lipsyncEnabled(env) ? "ready" : "blocked", label: lipsyncEnabled(env) ? "READY" : "BLOCKED", detail: "One approved original-dialogue lip-sync test" };
   if (isHiggsfieldProvider(id)) {
     if (!policy.higgsfieldConfigured) return { state: "key-needed", label: "KEY NEEDED", detail: "Higgsfield credentials are missing" };
     if (!policy.executionStorageReady) return { state: "blocked", label: "BLOCKED", detail: "Render storage or control token is missing" };
@@ -193,6 +195,7 @@ function providerAvailability(provider, policy, env) {
 }
 export function providerLiveEnabled(provider, env) {
   if (provider === "mock") return true;
+  if (provider === LIPSYNC) return lipsyncEnabled(env);
   if (isHiggsfieldProvider(provider)) return higgsfieldLiveEnabled(env) && higgsfieldConfigured(env);
   if (providerFor(provider, env).capabilities.manual) return false;
   if (isSeedanceProvider(provider)) return seedanceLiveEnabled(env);
@@ -504,6 +507,7 @@ async function create(request, env) {
   if (body.provider === HAPPY_WAN && !verifiedStudioAccess(request))
     fail("STUDIO_ACCESS_REQUIRED", "Sign in to Film Studio to use Happy Wan.", 403);
   const { input, provider } = await inputFrom(body, env);
+  if (input.provider === LIPSYNC) await validateApprovedLipSync(input, env, body.estimateOnly === true ? undefined : (body.requestKey || ""));
   const policy = config(env);
   const quote = provider.estimate(input);
   if (input.provider === COUNTRY_CUTIE_WAN &&
