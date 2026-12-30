@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createLipSyncProvider, LIPSYNC, LIPSYNC_COST, LIPSYNC_PROJECT, LIPSYNC_SHOT, validateApprovedLipSync, lipsyncEnabled } from "../worker/providers/klingLipSync.js";
 import { providerFor } from "../worker/providers/index.js";
-import { providerLiveEnabled } from "../worker/renders.js";
+import { providerLiveEnabled, reservationSessionFor, singleRenderCeiling } from "../worker/renders.js";
 test("registered lip-sync quote is exactly one $0.07 4s 1080p test", () => {
  const p=providerFor(LIPSYNC,{});
  assert.equal(p.estimate({}).estimatedCost,LIPSYNC_COST);
@@ -30,4 +30,14 @@ test("status uses provider owner/app queue path; result asset retrieved safely",
  assert.equal(await out.text(),"test video");
  assert.deepEqual(calls,["https://queue.fal.run/fal-ai/kling-video/requests/12345678-1234-1234-1234-123456789012/status","https://queue.fal.run/fal-ai/kling-video/requests/12345678-1234-1234-1234-123456789012","https://v3.fal.media/test.mp4"]);
  await assert.rejects(p.status({operation_id:"fal-lipsync:../../bad"}));
+});
+
+test("separate approved session is restricted to the lip-sync provider and capped at seven cents",()=>{
+ const input={provider:LIPSYNC,projectId:LIPSYNC_PROJECT,sceneId:"CREATE",shotId:LIPSYNC_SHOT};
+ const policy={sessionId:"existing-global-session",sessionCeiling:10};
+ assert.equal(reservationSessionFor(input,policy),"training-day-nip-car-lipsync-2026-12-29-one-use");
+ assert.equal(singleRenderCeiling(input,4),.07);
+ assert.equal(reservationSessionFor({...input,provider:"higgsfield-kling-3-pro"},policy),"existing-global-session");
+ assert.equal(singleRenderCeiling({...input,provider:"higgsfield-kling-3-pro"},4),4);
+ assert.equal(singleRenderCeiling(input,.03),.03);
 });
